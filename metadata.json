@@ -1,0 +1,6 @@
+{
+  "name": "Konawe 3D Topographic Explorer",
+  "description": "Interactive Three.js 3D terrain, polygon boundary, and WGS84 coordinate model of Kabupaten Konawe derived from Google Earth spatial parameters and Copernicus DEM data.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

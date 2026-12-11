@@ -1,0 +1,98 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    background-color: #cbeafe;
+    color: #0f172a;
+  }
+
+  .font-mono-tabular {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Bright cartoon color boost on Leaflet 2D basemap tiles */
+.leaflet-cartoon-map .leaflet-tile-pane {
+  filter: saturate(1.7) contrast(1.13) brightness(1.06);
+}
+
+/* Leaflet bright cartoon cartographic theme overrides */
+.leaflet-container {
+  background: #8bd3f7;
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+.leaflet-control-attribution {
+  background: rgba(255, 253, 247, 0.92) !important;
+  color: #334155 !important;
+  font-size: 10px !important;
+  border-top: 2px solid #0f172a;
+  border-left: 2px solid #0f172a;
+  border-top-left-radius: 8px;
+}
+
+.leaflet-control-attribution a {
+  color: #0369a1 !important;
+  font-weight: 600;
+}
+
+.leaflet-control-scale-line {
+  background: rgba(255, 253, 247, 0.94) !important;
+  border: 2px solid #0f172a !important;
+  border-top: none !important;
+  color: #0f172a !important;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 11px !important;
+  font-weight: 700;
+  padding: 2px 6px !important;
+}
+
+.leaflet-bar {
+  border: 2px solid #0f172a !important;
+  box-shadow: 3px 3px 0 #0f172a !important;
+  border-radius: 10px !important;
+  overflow: hidden;
+}
+
+.leaflet-bar a {
+  background-color: #fffdf7 !important;
+  color: #0f172a !important;
+  border-color: #0f172a !important;
+  font-weight: 700 !important;
+}
+
+.leaflet-bar a:hover {
+  background-color: #fbbf24 !important;
+  color: #0f172a !important;
+}
+
+/* Ensure animated cartoon car divIcons render cleanly without default box */
+.cartoon-car-marker {
+  background: transparent !important;
+  border: none !important;
+}
+
+.cartoon-poi-tooltip {
+  background: #fffdf7 !important;
+  color: #0f172a !important;
+  border: 2px solid #0f172a !important;
+  border-radius: 8px !important;
+  box-shadow: 2px 2px 0 #0f172a !important;
+  font-weight: 700 !important;
+  font-size: 11px !important;
+  padding: 2px 7px !important;
+}
+
+.cartoon-poi-tooltip::before {
+  border-top-color: #0f172a !important;
+}
