@@ -18,6 +18,8 @@ import {
 import { KONAWE_CARTOON_ROADS } from './data/konaweRoads';
 import type { LeafletBasemapId } from './three/leafletTileBridge';
 import { EmptyLandscapeScene } from './three/EmptyLandscapeScene';
+import { WarehouseComplexScene } from './three/warehouses/WarehouseComplexScene';
+import { getWarehouseSceneDefinition } from './three/warehouses/warehouseComplexRegistry';
 import {
   KonaweViewport,
   type CameraFlyRequest,
@@ -373,6 +375,11 @@ export default function App() {
   const [activeScene, setActiveScene] = useState<'map' | 'warehouse-terrain'>('map');
   const [activeWarehouseLandmark, setActiveWarehouseLandmark] =
     useState<KonaweBuildingLandmark | null>(null);
+  const activeWarehouseDefinition = useMemo(
+    () =>
+      activeWarehouseLandmark ? getWarehouseSceneDefinition(activeWarehouseLandmark) : null,
+    [activeWarehouseLandmark]
+  );
   const [cloudTransitionActive, setCloudTransitionActive] = useState(false);
   const [cloudTransitionKey, setCloudTransitionKey] = useState(0);
   const pendingSceneTargetRef = useRef<{
@@ -1196,6 +1203,12 @@ export default function App() {
     <>
       {activeScene === 'map' ? (
         mapContent
+      ) : activeWarehouseLandmark && activeWarehouseDefinition ? (
+        <WarehouseComplexScene
+          landmark={activeWarehouseLandmark}
+          definition={activeWarehouseDefinition}
+          onBackToMap={() => triggerCloudSceneSwitch('map', null)}
+        />
       ) : (
         <EmptyLandscapeScene
           warehouseLandmark={activeWarehouseLandmark}
