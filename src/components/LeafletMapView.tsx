@@ -9,6 +9,7 @@ import {
   type KonaweBuildingLandmark,
   type LandmarkBuildingType,
 } from '../data/konaweLandmarks';
+import { RICE_MILL_DRAWING, RICE_MILL_VIEW_SIZE } from '../data/riceMillDrawing';
 import { type RoadFeature } from '../data/konaweRoads';
 import {
   buildLeafletInvertedMaskLatLngs,
@@ -150,42 +151,62 @@ function buildCartoonBuildingDivIcon(
   }
 
   if (bType === 'mill') {
+    // Proportions come from RICE_MILL_DRAWING — the exact same drawing grid
+    // drives the 3D mill model, so the 2D marker and the 3D building match.
+    const D = RICE_MILL_DRAWING;
+    const steamMarkup = D.steam
+      .map(
+        (puff, idx) =>
+          `<circle cx="${puff.x}" cy="${puff.y}" r="${puff.r}" fill="${
+            idx === 0 ? '#ffffff' : '#f8fafc'
+          }" stroke="${strokeColor}" stroke-width="${idx === 0 ? 0.9 : 0.8}"/>`
+      )
+      .join('');
+    const doorSlatMarkup = D.doorSlatYs
+      .map(
+        (slatY) =>
+          `<line x1="${D.door.x + 0.8}" y1="${slatY}" x2="${
+            D.door.x + D.door.w - 0.8
+          }" y2="${slatY}" stroke="#94a3b8" stroke-width="1"/>`
+      )
+      .join('');
+
     return L.divIcon({
       className: 'cartoon-building-marker',
       iconSize: [pxSize, pxSize],
       iconAnchor: [pxSize / 2, pxSize * 0.88],
       html: `<div class="bldg-scaler" style="width:${pxSize}px;height:${pxSize}px;display:flex;align-items:center;justify-content:center;">
-        <svg width="${pxSize}" height="${pxSize}" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg">
-          <!-- Steam puffs above rice-husk chimney -->
-          <circle cx="5.2" cy="2.6" r="1.4" fill="#ffffff" stroke="${strokeColor}" stroke-width="0.9"/>
-          <circle cx="7.4" cy="1.8" r="1.1" fill="#f8fafc" stroke="${strokeColor}" stroke-width="0.8"/>
-          <!-- Factory smokestack chimney -->
-          <rect x="4" y="4.2" width="2.8" height="7.6" rx="0.6" fill="#475569" stroke="${strokeColor}" stroke-width="1.3"/>
-          <rect x="3.7" y="5.3" width="3.4" height="1.5" rx="0.3" fill="#f59e0b" stroke="${strokeColor}" stroke-width="0.8"/>
-          <!-- Diagonal grain auger chute connecting mill roof to paddy silo -->
-          <line x1="14.5" y1="8.8" x2="21.5" y2="11.2" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round"/>
-          <line x1="14.5" y1="8.8" x2="21.5" y2="11.2" stroke="#cbd5e1" stroke-width="1" stroke-linecap="round"/>
-          <!-- Twin/Tall Metallic Paddy Storage Silo on right -->
-          <rect x="19" y="10.2" width="6.2" height="13.8" rx="1.2" fill="#e2e8f0" stroke="${strokeColor}" stroke-width="1.5"/>
-          <line x1="20.8" y1="11.2" x2="20.8" y2="23" stroke="#94a3b8" stroke-width="1"/>
-          <polygon points="18.2,10.5 22.1,5.8 26,10.5" fill="#facc15" stroke="${strokeColor}" stroke-width="1.4" stroke-linejoin="round"/>
-          <!-- Factory roof monitor skylight -->
-          <rect x="8.2" y="6.8" width="5.6" height="2.4" rx="0.6" fill="#fbbf24" stroke="${strokeColor}" stroke-width="1.2"/>
-          <!-- Terracotta-amber pitched rice mill factory roof -->
-          <polygon points="1.8,13 11,7.8 19.6,13" fill="#d97706" stroke="${strokeColor}" stroke-width="1.7" stroke-linejoin="round"/>
-          <!-- Cream factory hulling hall walls -->
-          <rect x="2.6" y="12.6" width="16.4" height="11.4" rx="1.2" fill="#fffbeb" stroke="${strokeColor}" stroke-width="1.7"/>
-          <!-- Concrete base plinth -->
-          <rect x="2.6" y="21.8" width="22.6" height="2.4" rx="0.6" fill="#cbd5e1" stroke="${strokeColor}" stroke-width="1.1"/>
-          <!-- Forest-green PABRIK PADI fascia header -->
-          <rect x="4.4" y="13.6" width="12.8" height="2.6" rx="0.5" fill="#15803d" stroke="#facc15" stroke-width="0.8"/>
-          <!-- Industrial loading bay door -->
-          <rect x="5.6" y="17.2" width="7.2" height="6.6" rx="0.7" fill="#334155" stroke="${strokeColor}" stroke-width="1.3"/>
-          <line x1="6.4" y1="19.3" x2="12" y2="19.3" stroke="#94a3b8" stroke-width="0.9"/>
-          <line x1="6.4" y1="21.4" x2="12" y2="21.4" stroke="#94a3b8" stroke-width="0.9"/>
-          <!-- Stacked golden paddy sacks at loading bay -->
-          <ellipse cx="15.8" cy="21.9" rx="1.7" ry="1.1" fill="#fde047" stroke="#0f172a" stroke-width="0.9"/>
-          <ellipse cx="15.8" cy="20.2" rx="1.4" ry="0.95" fill="#fef08a" stroke="#0f172a" stroke-width="0.9"/>
+        <svg width="${pxSize}" height="${pxSize}" viewBox="0 0 ${RICE_MILL_VIEW_SIZE} ${RICE_MILL_VIEW_SIZE}" xmlns="http://www.w3.org/2000/svg">
+          <!-- Steam puffs above the husk-burner chimney -->
+          ${steamMarkup}
+          <!-- Husk-burner chimney with amber safety band -->
+          <rect x="${D.chimney.x}" y="${D.chimney.y}" width="${D.chimney.w}" height="${D.chimney.h}" rx="0.6" fill="#475569" stroke="${strokeColor}" stroke-width="1.3"/>
+          <rect x="${D.chimney.x - 0.3}" y="${D.chimney.bandY}" width="${D.chimney.w + 0.6}" height="${D.chimney.bandH}" rx="0.3" fill="#f59e0b" stroke="${strokeColor}" stroke-width="0.8"/>
+          <!-- Diagonal grain auger chute from ridge monitor to paddy silo -->
+          <line x1="${D.chute.x1}" y1="${D.chute.y1}" x2="${D.chute.x2}" y2="${D.chute.y2}" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round"/>
+          <line x1="${D.chute.x1}" y1="${D.chute.y1}" x2="${D.chute.x2}" y2="${D.chute.y2}" stroke="#cbd5e1" stroke-width="1" stroke-linecap="round"/>
+          <!-- Tall metallic paddy silo with golden conical cap -->
+          <rect x="${D.silo.x}" y="${D.silo.y}" width="${D.silo.w}" height="${D.silo.h}" rx="1.2" fill="#e2e8f0" stroke="${strokeColor}" stroke-width="1.5"/>
+          <line x1="${D.silo.x + 1.8}" y1="${D.silo.y + 1}" x2="${D.silo.x + 1.8}" y2="${D.silo.y + D.silo.h - 1}" stroke="#94a3b8" stroke-width="1"/>
+          <polygon points="${D.silo.cap.left},${D.silo.cap.baseY} ${D.silo.cap.apexX},${D.silo.cap.apexY} ${D.silo.cap.right},${D.silo.cap.baseY}" fill="#facc15" stroke="${strokeColor}" stroke-width="1.4" stroke-linejoin="round"/>
+          <!-- Factory roof monitor / skylight on the ridge -->
+          <rect x="${D.monitor.x}" y="${D.monitor.y}" width="${D.monitor.w}" height="${D.monitor.h}" rx="0.6" fill="#fbbf24" stroke="${strokeColor}" stroke-width="1.2"/>
+          <!-- Terracotta-amber pitched hulling hall roof -->
+          <polygon points="${D.roof.left},${D.roof.eaveY} ${D.roof.apexX},${D.roof.apexY} ${D.roof.right},${D.roof.eaveY}" fill="#d97706" stroke="${strokeColor}" stroke-width="1.7" stroke-linejoin="round"/>
+          <!-- Cream hulling hall walls -->
+          <rect x="${D.hall.x}" y="${D.hall.y}" width="${D.hall.w}" height="${D.hall.h}" rx="1.2" fill="#fffbeb" stroke="${strokeColor}" stroke-width="1.7"/>
+          <!-- Concrete yard plinth -->
+          <rect x="${D.plinth.x}" y="${D.plinth.y}" width="${D.plinth.w}" height="${D.plinth.h}" rx="0.6" fill="#cbd5e1" stroke="${strokeColor}" stroke-width="1.1"/>
+          <!-- Forest-green fascia board with golden trim -->
+          <rect x="${D.sign.x}" y="${D.sign.y}" width="${D.sign.w}" height="${D.sign.h}" rx="0.5" fill="#15803d" stroke="#facc15" stroke-width="0.8"/>
+          <!-- Slim awning above the loading bay -->
+          <rect x="${D.awning.x}" y="${D.awning.y}" width="${D.awning.w}" height="${D.awning.h}" rx="0.3" fill="#15803d" stroke="${strokeColor}" stroke-width="0.8"/>
+          <!-- Loading bay roller door with slats -->
+          <rect x="${D.door.x}" y="${D.door.y}" width="${D.door.w}" height="${D.door.h}" rx="0.7" fill="#334155" stroke="${strokeColor}" stroke-width="1.3"/>
+          ${doorSlatMarkup}
+          <!-- Stacked golden paddy sacks at the loading bay -->
+          <ellipse cx="${D.sacks[0].x}" cy="${D.sacks[0].y}" rx="${D.sacks[0].rx}" ry="${D.sacks[0].ry}" fill="#fde047" stroke="#0f172a" stroke-width="0.9"/>
+          <ellipse cx="${D.sacks[1].x}" cy="${D.sacks[1].y}" rx="${D.sacks[1].rx}" ry="${D.sacks[1].ry}" fill="#fef08a" stroke="#0f172a" stroke-width="0.9"/>
         </svg>
       </div>`,
     });

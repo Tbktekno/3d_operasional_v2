@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-13T18:50:00.000Z",
+  "updatedAt": "2026-12-14T10:27:36.095Z",
   "lockedLabels": [
     "ARTA JAYA I",
     "JR PERKASA",
@@ -29,7 +29,8 @@
     "KANTOR CABANG UNAAHA",
     "GD TUOY",
     "UD. Sri amerta Bumi",
-    "UD. SRI REZKI"
+    "UD. SRI REZKI",
+    "UD. AGENG"
   ],
   "landmarks": [
     {
@@ -101,8 +102,8 @@
     {
       "label": "UD. AGENG",
       "buildingType": "mill",
-      "lat": -3.7884638,
-      "lon": 122.0143318
+      "lat": -3.7886065,
+      "lon": 122.0144008
     },
     {
       "label": "UD. MERTA JAGAD",

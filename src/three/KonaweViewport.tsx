@@ -3,6 +3,7 @@ import L from 'leaflet';
 import { Lock } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   KONAWE_POIS,
@@ -13,6 +14,7 @@ import {
   landmarkToGeoPoi,
   type KonaweBuildingLandmark,
 } from '../data/konaweLandmarks';
+import { buildPabrikPadiLandmark } from './penggilingan_padi';
 import { type RoadFeature } from '../data/konaweRoads';
 import {
   isPointInKonawe,
@@ -52,7 +54,6 @@ import {
   createBulogSignTexture,
   createCartoonToonGradient,
   createContactShadowTexture,
-  createRiceMillSignTexture,
 } from './proceduralTextures';
 
 export interface LayerVisibility {
@@ -680,6 +681,13 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     const skyHex = 0xcbeafe;
     scene.background = new THREE.Color(skyHex);
     scene.fog = new THREE.FogExp2(skyHex, 0.00085);
+
+    // Neutral PMREM environment so the PBR rice-mill materials get believable
+    // metal/glass reflections. Toon-shaded map objects ignore this setting.
+    const landmarkEnvPmrem = new THREE.PMREMGenerator(renderer);
+    const landmarkEnvTex = landmarkEnvPmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    landmarkEnvPmrem.dispose();
+    scene.environment = landmarkEnvTex;
 
     // Initialize camera from shared view state (100% interactive OrbitControls — NOT a video animation)
     const camera = new THREE.PerspectiveCamera(initialView.fovDeg, width / height, 0.015, 900);
@@ -1388,42 +1396,14 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
     const yardPadGeo = new THREE.BoxGeometry(1.12, 0.06, 0.88);
     yardPadGeo.translate(0, 0.03, 0);
-    // Composite Rice Mill Factory (Pabrik Penggilingan Padi) geometries
-    const millPlinthGeo = new THREE.BoxGeometry(1.06, 0.07, 0.72);
-    millPlinthGeo.translate(0, 0.065, 0);
-    const millBodyGeo = new THREE.BoxGeometry(0.66, 0.44, 0.56);
-    millBodyGeo.translate(-0.14, 0.30, 0);
-    const millRoofGeo = new THREE.ConeGeometry(0.52, 0.30, 4);
-    millRoofGeo.rotateY(Math.PI / 4);
-    millRoofGeo.scale(1.08, 1, 0.94);
-    millRoofGeo.translate(-0.14, 0.67, 0);
-    const millMonitorGeo = new THREE.BoxGeometry(0.36, 0.08, 0.14);
-    millMonitorGeo.translate(-0.14, 0.82, 0);
-    const millChimneyGeo = new THREE.CylinderGeometry(0.055, 0.072, 0.72, 10);
-    millChimneyGeo.translate(-0.36, 0.62, -0.20);
-    const millChimneyBandGeo = new THREE.CylinderGeometry(0.066, 0.066, 0.07, 10);
-    millChimneyBandGeo.translate(-0.36, 0.88, -0.20);
-    const millSteamGeo = new THREE.SphereGeometry(0.068, 8, 8);
-    millSteamGeo.translate(-0.34, 1.05, -0.20);
-    const siloBodyGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.64, 12);
-    siloBodyGeo.translate(0.34, 0.40, -0.11);
-    const siloCapGeo = new THREE.ConeGeometry(0.165, 0.16, 12);
-    siloCapGeo.translate(0.34, 0.80, -0.11);
-    const siloSubBodyGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.48, 12);
-    siloSubBodyGeo.translate(0.35, 0.32, 0.16);
-    const siloSubCapGeo = new THREE.ConeGeometry(0.125, 0.13, 12);
-    siloSubCapGeo.translate(0.35, 0.62, 0.16);
-    const millChuteGeo = new THREE.BoxGeometry(0.32, 0.055, 0.065);
-    millChuteGeo.rotateZ(-0.28);
-    millChuteGeo.translate(0.14, 0.69, -0.09);
-    const millSignGeo = new THREE.BoxGeometry(0.50, 0.11, 0.03);
-    millSignGeo.translate(-0.14, 0.44, 0.285);
-    const millAwningGeo = new THREE.BoxGeometry(0.38, 0.045, 0.13);
-    millAwningGeo.translate(-0.14, 0.34, 0.33);
-    const doorGeo = new THREE.BoxGeometry(0.28, 0.23, 0.04);
-    doorGeo.translate(-0.14, 0.20, 0.275);
-    const millSackGeo = new THREE.BoxGeometry(0.16, 0.10, 0.12);
-    millSackGeo.translate(0.12, 0.13, 0.28);
+    // -------------------------------------------------------------------------
+    // Rice Mill Factory (Pabrik Penggilingan Padi)
+    // Full 3D mill complex (milling hall, silos, cyclone, conveyor, truck and
+    // gatehouse) from penggilingan_padi.ts. It is merged to one mesh per
+    // material once and cloned for every mill landmark, keeping 20+ mills
+    // cheap to draw.
+    // -------------------------------------------------------------------------
+    const millLandmarkRig = buildPabrikPadiLandmark(maxAniso);
 
     const whBodyGeo = new THREE.BoxGeometry(0.94, 0.44, 0.58);
     whBodyGeo.translate(0, 0.28, 0);
@@ -1469,7 +1449,6 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
     const yardMat = new THREE.MeshToonMaterial({ color: 0x334155, gradientMap: toonGradient });
     const wallCreamMat = new THREE.MeshToonMaterial({ color: 0xfffbeb, gradientMap: toonGradient });
-    const millRoofMat = new THREE.MeshToonMaterial({ color: 0xea580c, gradientMap: toonGradient });
     const siloMetalMat = new THREE.MeshToonMaterial({ color: 0xcbd5e1, gradientMap: toonGradient });
     const siloGoldMat = new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonGradient });
     const whRoofMat = new THREE.MeshToonMaterial({ color: 0x0284c7, gradientMap: toonGradient });
@@ -1483,12 +1462,6 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     const bulogRiceSackMat = new THREE.MeshToonMaterial({ color: 0xfef3c7, gradientMap: toonGradient });
     const bulogSignTex = createBulogSignTexture(maxAniso);
     const bulogSignMat = new THREE.MeshBasicMaterial({ map: bulogSignTex });
-    const millSignTex = createRiceMillSignTexture(maxAniso);
-    const millSignMat = new THREE.MeshBasicMaterial({ map: millSignTex });
-    const millMonitorMat = new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: toonGradient });
-    const millChimneyMat = new THREE.MeshToonMaterial({ color: 0x475569, gradientMap: toonGradient });
-    const millGreenMat = new THREE.MeshToonMaterial({ color: 0x15803d, gradientMap: toonGradient });
-    const millSteamMat = new THREE.MeshToonMaterial({ color: 0xf8fafc, gradientMap: toonGradient });
     const landmarkHitGeo = new THREE.SphereGeometry(1.15, 8, 8);
     const landmarkHitMeshes: THREE.Mesh[] = [];
 
@@ -1511,10 +1484,10 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
       // Slight deterministic variety in building orientation so clusters look natural
       group.rotation.y = ((idx * 37) % 8 - 4) * 0.08;
 
-      const pad = new THREE.Mesh(yardPadGeo, yardMat);
-      group.add(pad);
-
       let baseTopY = 0.95;
+      if (lm.buildingType !== 'mill') {
+        group.add(new THREE.Mesh(yardPadGeo, yardMat));
+      }
       if (lm.buildingType === 'office') {
         const body = new THREE.Mesh(offBodyGeo, wallCreamMat);
         body.castShadow = true;
@@ -1548,47 +1521,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         group.add(body, roof, bay, awning);
         baseTopY = 0.9;
       } else {
-        const plinth = new THREE.Mesh(millPlinthGeo, siloMetalMat);
-        const body = new THREE.Mesh(millBodyGeo, wallCreamMat);
-        body.castShadow = true;
-        const roof = new THREE.Mesh(millRoofGeo, millRoofMat);
-        roof.castShadow = true;
-        const monitor = new THREE.Mesh(millMonitorGeo, millMonitorMat);
-        monitor.castShadow = true;
-        const chimney = new THREE.Mesh(millChimneyGeo, millChimneyMat);
-        chimney.castShadow = true;
-        const chimneyBand = new THREE.Mesh(millChimneyBandGeo, siloGoldMat);
-        const steam = new THREE.Mesh(millSteamGeo, millSteamMat);
-        const silo = new THREE.Mesh(siloBodyGeo, siloMetalMat);
-        silo.castShadow = true;
-        const cap = new THREE.Mesh(siloCapGeo, siloGoldMat);
-        const siloSub = new THREE.Mesh(siloSubBodyGeo, siloMetalMat);
-        siloSub.castShadow = true;
-        const capSub = new THREE.Mesh(siloSubCapGeo, siloGoldMat);
-        const chute = new THREE.Mesh(millChuteGeo, siloMetalMat);
-        const sign = new THREE.Mesh(millSignGeo, millSignMat);
-        const awning = new THREE.Mesh(millAwningGeo, millGreenMat);
-        const door = new THREE.Mesh(doorGeo, millChimneyMat);
-        const sack = new THREE.Mesh(millSackGeo, bulogRiceSackMat);
-        group.add(
-          plinth,
-          body,
-          roof,
-          monitor,
-          chimney,
-          chimneyBand,
-          steam,
-          silo,
-          cap,
-          siloSub,
-          capSub,
-          chute,
-          sign,
-          awning,
-          door,
-          sack
-        );
-        baseTopY = 1.08;
+        group.add(millLandmarkRig.group.clone(true));
+        baseTopY = millLandmarkRig.topY;
       }
 
       const hitMesh = new THREE.Mesh(landmarkHitGeo, hitMat);
@@ -1657,9 +1591,9 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         const distToBldg = Math.max(0.06, camera.position.distanceTo(_vec3B));
         const bKmPerPx = (2 * distToBldg * tanHalfFov) / Math.max(1, viewportH);
         const bScale = THREE.MathUtils.clamp(
-          Math.pow(bKmPerPx / 0.048, 0.88) * 0.54,
+          Math.pow(bKmPerPx / 0.048, 0.88) * 1.35,
           0.032,
-          1.15
+          2.2
         );
         lm.currentScale = bScale;
         lm.currentLabelScale = THREE.MathUtils.clamp(
@@ -2423,7 +2357,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
       shadowTex.dispose();
       toonGradient.dispose();
       bulogSignTex.dispose();
-      millSignTex.dispose();
+      landmarkEnvTex.dispose();
+      millLandmarkRig.dispose();
 
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine) {
