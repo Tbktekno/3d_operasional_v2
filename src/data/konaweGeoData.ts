@@ -14,7 +14,8 @@ export interface GeoPoi {
     | 'industrial'
     | 'building-mill'
     | 'building-warehouse'
-    | 'building-office';
+    | 'building-office'
+    | 'building-bulog';
   lat: number;
   lon: number;
   ele: number;
@@ -146,13 +147,6 @@ export const KONAWE_POIS: GeoPoi[] = [
     "lat": -3.86037,
     "lon": 122.01183,
     "ele": 78
-  },
-  {
-    "label": "Puriala",
-    "kind": "town",
-    "lat": -4.14766,
-    "lon": 122.19034,
-    "ele": 46
   },
   {
     "label": "Wonggeduku",

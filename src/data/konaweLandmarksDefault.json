@@ -1,0 +1,240 @@
+{
+  "updatedAt": "2026-12-13T18:50:00.000Z",
+  "lockedLabels": [
+    "ARTA JAYA I",
+    "JR PERKASA",
+    "UD. SRI RESKI RAHAYU",
+    "UD ARTA JAYA II",
+    "PP. DUA PUTRA",
+    "PT.CAHAYA PANGAN LESTARI",
+    "PP. PUTRA PONOROGO",
+    "SRG PEMDA KONAWE",
+    "UD. SINAR SWASTIKA",
+    "UD. MERTA JAGAD",
+    "UD. SAMAENRE",
+    "UD. MAKMUR ABADI",
+    "PP. MERTA SARI",
+    "PP. PRATIWI",
+    "UD. UJUNG BULU",
+    "UD. ER JAYA MAJU",
+    "UD. USAHA KARYA",
+    "GD MATAIWOI",
+    "CV. SINAR PERMAI",
+    "GD MOWANGGU TOROALA",
+    "PP. SRI MERTA NADI",
+    "PP. SRI BAYU REJEKI",
+    "PP. SRI WIRA NADI",
+    "UD. DEWATA",
+    "UD. DWIPA JAYA",
+    "KANTOR CABANG UNAAHA",
+    "GD TUOY",
+    "UD. Sri amerta Bumi",
+    "UD. SRI REZKI"
+  ],
+  "landmarks": [
+    {
+      "label": "ARTA JAYA I",
+      "buildingType": "mill",
+      "lat": -3.6937266,
+      "lon": 121.8790305
+    },
+    {
+      "label": "JR PERKASA",
+      "buildingType": "bulog",
+      "lat": -3.888231,
+      "lon": 122.0245148
+    },
+    {
+      "label": "UD. SRI RESKI RAHAYU",
+      "buildingType": "mill",
+      "lat": -3.7161298,
+      "lon": 121.8873507
+    },
+    {
+      "label": "UD ARTA JAYA II",
+      "buildingType": "mill",
+      "lat": -3.6860072,
+      "lon": 121.8960893
+    },
+    {
+      "label": "UD. RISKY",
+      "buildingType": "mill",
+      "lat": -3.915575,
+      "lon": 122.163742
+    },
+    {
+      "label": "PP.CITAMAN",
+      "buildingType": "mill",
+      "lat": -3.9550609,
+      "lon": 122.1531361
+    },
+    {
+      "label": "PP. DUA PUTRA",
+      "buildingType": "mill",
+      "lat": -3.9267663,
+      "lon": 122.1816158
+    },
+    {
+      "label": "PT.CAHAYA PANGAN LESTARI",
+      "buildingType": "mill",
+      "lat": -3.9462199,
+      "lon": 122.1253699
+    },
+    {
+      "label": "PP. PUTRA PONOROGO",
+      "buildingType": "mill",
+      "lat": -3.9298435,
+      "lon": 122.1854031
+    },
+    {
+      "label": "SRG PEMDA KONAWE",
+      "buildingType": "bulog",
+      "lat": -3.9347779,
+      "lon": 122.1355301
+    },
+    {
+      "label": "UD. SINAR SWASTIKA",
+      "buildingType": "mill",
+      "lat": -3.7656824,
+      "lon": 121.9930887
+    },
+    {
+      "label": "UD. AGENG",
+      "buildingType": "mill",
+      "lat": -3.7884638,
+      "lon": 122.0143318
+    },
+    {
+      "label": "UD. MERTA JAGAD",
+      "buildingType": "mill",
+      "lat": -3.8235661,
+      "lon": 122.0357466
+    },
+    {
+      "label": "UD. SAMAENRE",
+      "buildingType": "mill",
+      "lat": -3.7458392,
+      "lon": 121.9959158
+    },
+    {
+      "label": "UD. MAKMUR ABADI",
+      "buildingType": "mill",
+      "lat": -3.8235768,
+      "lon": 122.037372
+    },
+    {
+      "label": "PP.MADAUNG",
+      "buildingType": "mill",
+      "lat": -3.920328,
+      "lon": 122.0538568
+    },
+    {
+      "label": "PP. MERTA SARI",
+      "buildingType": "mill",
+      "lat": -3.8976197,
+      "lon": 122.0555037
+    },
+    {
+      "label": "PP. PRATIWI",
+      "buildingType": "mill",
+      "lat": -3.9109515,
+      "lon": 122.0744723
+    },
+    {
+      "label": "UD. UJUNG BULU",
+      "buildingType": "mill",
+      "lat": -3.9185244,
+      "lon": 122.0633411
+    },
+    {
+      "label": "UD. ER JAYA MAJU",
+      "buildingType": "mill",
+      "lat": -3.88645,
+      "lon": 122.0213807
+    },
+    {
+      "label": "CV. GELORA TANI NUSANTARA",
+      "buildingType": "mill",
+      "lat": -4.0340687,
+      "lon": 121.9702846
+    },
+    {
+      "label": "UD. USAHA KARYA",
+      "buildingType": "mill",
+      "lat": -3.9745674,
+      "lon": 122.0611042
+    },
+    {
+      "label": "GD MATAIWOI",
+      "buildingType": "bulog",
+      "lat": -3.8314235,
+      "lon": 122.0223355
+    },
+    {
+      "label": "CV. SINAR PERMAI",
+      "buildingType": "bulog",
+      "lat": -3.8794923,
+      "lon": 122.0387185
+    },
+    {
+      "label": "GD MOWANGGU TOROALA",
+      "buildingType": "bulog",
+      "lat": -3.9965672,
+      "lon": 122.0855176
+    },
+    {
+      "label": "PP. SRI MERTA NADI",
+      "buildingType": "mill",
+      "lat": -3.8575322,
+      "lon": 122.2361827
+    },
+    {
+      "label": "PP. SRI BAYU REJEKI",
+      "buildingType": "mill",
+      "lat": -3.8502424,
+      "lon": 122.2319287
+    },
+    {
+      "label": "PP. SRI WIRA NADI",
+      "buildingType": "mill",
+      "lat": -3.8692589,
+      "lon": 122.2230238
+    },
+    {
+      "label": "UD. DEWATA",
+      "buildingType": "mill",
+      "lat": -3.8683384,
+      "lon": 122.2243273
+    },
+    {
+      "label": "UD. DWIPA JAYA",
+      "buildingType": "mill",
+      "lat": -3.8575001,
+      "lon": 122.2314942
+    },
+    {
+      "label": "KANTOR CABANG UNAAHA",
+      "buildingType": "office",
+      "lat": -3.8522977,
+      "lon": 122.0404297
+    },
+    {
+      "label": "GD TUOY",
+      "buildingType": "bulog",
+      "lat": -3.8692482,
+      "lon": 122.0843804
+    },
+    {
+      "label": "UD. Sri amerta Bumi",
+      "buildingType": "mill",
+      "lat": -3.718694,
+      "lon": 121.886487
+    },
+    {
+      "label": "UD. SRI REZKI",
+      "buildingType": "mill",
+      "lat": -3.6762962,
+      "lon": 121.9088888
+    }
+  ]
+}

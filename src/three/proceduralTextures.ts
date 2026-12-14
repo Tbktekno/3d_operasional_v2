@@ -188,3 +188,101 @@ export function createCartoonToonGradient(): THREE.DataTexture {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Generates a crisp signboard texture for the orange Bulog rice warehouse facade.
+ */
+export function createBulogSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Navy header backing with vibrant Bulog orange & gold accent stripes
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#f97316';
+  ctx.fillRect(0, 0, w, 10);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, h - 10, w, 10);
+
+  // Stylized golden rice grain emblem on left
+  ctx.fillStyle = '#facc15';
+  ctx.beginPath();
+  ctx.ellipse(34, 32, 12, 7, -0.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(42, 36, 10, 6, 0.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp white/gold BULOG lettering
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 32px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('BULOG', 148, 33);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a crisp signboard texture for the rice mill factory (Pabrik Penggilingan Padi) facade.
+ */
+export function createRiceMillSignTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const w = 256;
+  const h = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rich forest green factory sign backing with golden amber paddy stripes
+  ctx.fillStyle = '#15803d';
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = '#f59e0b';
+  ctx.fillRect(0, 0, w, 9);
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(0, h - 9, w, 9);
+
+  // Stylized golden rice stalk emblem on the left
+  ctx.strokeStyle = '#fef08a';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(30, 50);
+  ctx.quadraticCurveTo(34, 32, 42, 16);
+  ctx.stroke();
+
+  ctx.fillStyle = '#facc15';
+  for (let i = 0; i < 4; i++) {
+    const gy = 40 - i * 7;
+    const gx = 32 + i * 2.5;
+    ctx.beginPath();
+    ctx.ellipse(gx - 5, gy, 5, 2.8, -0.55, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(gx + 5, gy - 2, 5, 2.8, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Crisp white factory label
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 25px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('PABRIK PADI', 152, 33);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = maxAnisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}

@@ -28,6 +28,7 @@ import type {
 } from '../three/KonaweViewport';
 import { isPointInKonawe, latLonToUtm51S } from '../utils/geoProjection';
 import {
+  advanceCartoonCar,
   buildCartoonCarFleet,
   compileCartoonRoads,
   getLiveTrunkHalfWidthKm,
@@ -69,6 +70,7 @@ interface LeafletMapViewProps {
   onAddMeasurePoint: (pt: Omit<MeasurePoint, 'id'>) => void;
   onMoveLandmark: (label: string, lat: number, lon: number) => void;
   onCameraUpdate?: (telemetry: CameraTelemetry) => void;
+  onFlyComplete?: (flyId: number) => void;
 }
 
 const METERS_PER_CSS_PX = 0.0254 / 96;
@@ -104,19 +106,93 @@ function buildCartoonCarDivIcon(colorHex: string, initialBearingDeg: number): L.
   });
 }
 
+function compute2dBuildingPx(zoom: number): number {
+  if (zoom <= 15) {
+    return Math.round(Math.max(15, Math.min(34, 15 + ((zoom - 9) / 6) * 19)));
+  }
+  return Math.round(Math.min(82, 34 + ((zoom - 15) / 5) * 48));
+}
+
 function buildCartoonBuildingDivIcon(
   bType: LandmarkBuildingType,
   isSelected: boolean,
   pxSize: number
 ): L.DivIcon {
-  const roofColor = bType === 'office' ? '#10b981' : bType === 'warehouse' ? '#0284c7' : '#ea580c';
-  const accentColor = bType === 'office' ? '#1e293b' : bType === 'warehouse' ? '#f59e0b' : '#facc15';
   const strokeColor = isSelected ? '#10b981' : '#0f172a';
-  const siloSvg =
-    bType === 'mill'
-      ? `<rect x="17" y="8" width="4.5" height="12" rx="1" fill="#e2e8f0" stroke="#0f172a" stroke-width="1.5"/>
-         <polygon points="16.5,8 19.25,4.5 22,8" fill="#facc15" stroke="#0f172a" stroke-width="1.3"/>`
-      : '';
+
+  if (bType === 'bulog') {
+    return L.divIcon({
+      className: 'cartoon-building-marker',
+      iconSize: [pxSize, pxSize],
+      iconAnchor: [pxSize / 2, pxSize * 0.88],
+      html: `<div class="bldg-scaler" style="width:${pxSize}px;height:${pxSize}px;display:flex;align-items:center;justify-content:center;">
+        <svg width="${pxSize}" height="${pxSize}" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg">
+          <!-- Roof ridge ventilator -->
+          <rect x="9" y="2.4" width="10" height="2.4" rx="0.8" fill="#fb923c" stroke="${strokeColor}" stroke-width="1.3"/>
+          <!-- Deep orange Bulog warehouse pitched roof -->
+          <polygon points="1.6,11.6 14,4.2 26.4,11.6" fill="#c2410c" stroke="${strokeColor}" stroke-width="1.8" stroke-linejoin="round"/>
+          <!-- Vibrant orange corrugated warehouse hall walls -->
+          <rect x="2.8" y="11.2" width="22.4" height="12.6" rx="1.4" fill="#f97316" stroke="${strokeColor}" stroke-width="1.8"/>
+          <!-- Cream concrete base plinth -->
+          <rect x="2.8" y="21.4" width="22.4" height="2.6" rx="0.6" fill="#fffbeb" stroke="${strokeColor}" stroke-width="1.2"/>
+          <!-- Navy & gold BULOG header fascia stripe -->
+          <rect x="5.4" y="12.2" width="17.2" height="3" rx="0.6" fill="#1e3a8a" stroke="#facc15" stroke-width="0.9"/>
+          <!-- Wide warehouse roll-up shutter gate -->
+          <rect x="7.8" y="16.2" width="12.4" height="7.6" rx="0.8" fill="#fef3c7" stroke="${strokeColor}" stroke-width="1.4"/>
+          <line x1="8.6" y1="18.3" x2="19.4" y2="18.3" stroke="#92400e" stroke-width="1"/>
+          <line x1="8.6" y1="20.4" x2="19.4" y2="20.4" stroke="#92400e" stroke-width="1"/>
+          <!-- Stacked rice sacks highlight -->
+          <ellipse cx="22.4" cy="21.4" rx="1.6" ry="1.1" fill="#fef08a" stroke="#0f172a" stroke-width="0.9"/>
+          <ellipse cx="22.4" cy="19.8" rx="1.4" ry="1" fill="#fef9c3" stroke="#0f172a" stroke-width="0.9"/>
+        </svg>
+      </div>`,
+    });
+  }
+
+  if (bType === 'mill') {
+    return L.divIcon({
+      className: 'cartoon-building-marker',
+      iconSize: [pxSize, pxSize],
+      iconAnchor: [pxSize / 2, pxSize * 0.88],
+      html: `<div class="bldg-scaler" style="width:${pxSize}px;height:${pxSize}px;display:flex;align-items:center;justify-content:center;">
+        <svg width="${pxSize}" height="${pxSize}" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg">
+          <!-- Steam puffs above rice-husk chimney -->
+          <circle cx="5.2" cy="2.6" r="1.4" fill="#ffffff" stroke="${strokeColor}" stroke-width="0.9"/>
+          <circle cx="7.4" cy="1.8" r="1.1" fill="#f8fafc" stroke="${strokeColor}" stroke-width="0.8"/>
+          <!-- Factory smokestack chimney -->
+          <rect x="4" y="4.2" width="2.8" height="7.6" rx="0.6" fill="#475569" stroke="${strokeColor}" stroke-width="1.3"/>
+          <rect x="3.7" y="5.3" width="3.4" height="1.5" rx="0.3" fill="#f59e0b" stroke="${strokeColor}" stroke-width="0.8"/>
+          <!-- Diagonal grain auger chute connecting mill roof to paddy silo -->
+          <line x1="14.5" y1="8.8" x2="21.5" y2="11.2" stroke="${strokeColor}" stroke-width="2.2" stroke-linecap="round"/>
+          <line x1="14.5" y1="8.8" x2="21.5" y2="11.2" stroke="#cbd5e1" stroke-width="1" stroke-linecap="round"/>
+          <!-- Twin/Tall Metallic Paddy Storage Silo on right -->
+          <rect x="19" y="10.2" width="6.2" height="13.8" rx="1.2" fill="#e2e8f0" stroke="${strokeColor}" stroke-width="1.5"/>
+          <line x1="20.8" y1="11.2" x2="20.8" y2="23" stroke="#94a3b8" stroke-width="1"/>
+          <polygon points="18.2,10.5 22.1,5.8 26,10.5" fill="#facc15" stroke="${strokeColor}" stroke-width="1.4" stroke-linejoin="round"/>
+          <!-- Factory roof monitor skylight -->
+          <rect x="8.2" y="6.8" width="5.6" height="2.4" rx="0.6" fill="#fbbf24" stroke="${strokeColor}" stroke-width="1.2"/>
+          <!-- Terracotta-amber pitched rice mill factory roof -->
+          <polygon points="1.8,13 11,7.8 19.6,13" fill="#d97706" stroke="${strokeColor}" stroke-width="1.7" stroke-linejoin="round"/>
+          <!-- Cream factory hulling hall walls -->
+          <rect x="2.6" y="12.6" width="16.4" height="11.4" rx="1.2" fill="#fffbeb" stroke="${strokeColor}" stroke-width="1.7"/>
+          <!-- Concrete base plinth -->
+          <rect x="2.6" y="21.8" width="22.6" height="2.4" rx="0.6" fill="#cbd5e1" stroke="${strokeColor}" stroke-width="1.1"/>
+          <!-- Forest-green PABRIK PADI fascia header -->
+          <rect x="4.4" y="13.6" width="12.8" height="2.6" rx="0.5" fill="#15803d" stroke="#facc15" stroke-width="0.8"/>
+          <!-- Industrial loading bay door -->
+          <rect x="5.6" y="17.2" width="7.2" height="6.6" rx="0.7" fill="#334155" stroke="${strokeColor}" stroke-width="1.3"/>
+          <line x1="6.4" y1="19.3" x2="12" y2="19.3" stroke="#94a3b8" stroke-width="0.9"/>
+          <line x1="6.4" y1="21.4" x2="12" y2="21.4" stroke="#94a3b8" stroke-width="0.9"/>
+          <!-- Stacked golden paddy sacks at loading bay -->
+          <ellipse cx="15.8" cy="21.9" rx="1.7" ry="1.1" fill="#fde047" stroke="#0f172a" stroke-width="0.9"/>
+          <ellipse cx="15.8" cy="20.2" rx="1.4" ry="0.95" fill="#fef08a" stroke="#0f172a" stroke-width="0.9"/>
+        </svg>
+      </div>`,
+    });
+  }
+
+  const roofColor = bType === 'office' ? '#10b981' : '#0284c7';
+  const accentColor = bType === 'office' ? '#1e293b' : '#f59e0b';
 
   return L.divIcon({
     className: 'cartoon-building-marker',
@@ -124,10 +200,9 @@ function buildCartoonBuildingDivIcon(
     iconAnchor: [pxSize / 2, pxSize * 0.86],
     html: `<div class="bldg-scaler" style="width:${pxSize}px;height:${pxSize}px;display:flex;align-items:center;justify-content:center;">
       <svg width="${pxSize}" height="${pxSize}" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-        ${siloSvg}
-        <rect x="3.5" y="10" width="${bType === 'mill' ? '13.5' : '17'}" height="10.5" rx="1.5" fill="#fffbeb" stroke="${strokeColor}" stroke-width="1.9"/>
-        <polygon points="2.2,10.5 ${bType === 'mill' ? '10.25' : '12'},3.8 ${bType === 'mill' ? '18.2' : '21.8'},10.5" fill="${roofColor}" stroke="${strokeColor}" stroke-width="1.8" stroke-linejoin="round"/>
-        <rect x="${bType === 'mill' ? '8' : '9.5'}" y="14.5" width="${bType === 'warehouse' ? '5' : '4'}" height="6" rx="0.8" fill="${accentColor}" stroke="#0f172a" stroke-width="1.3"/>
+        <rect x="3.5" y="10" width="17" height="10.5" rx="1.5" fill="#fffbeb" stroke="${strokeColor}" stroke-width="1.9"/>
+        <polygon points="2.2,10.5 12,3.8 21.8,10.5" fill="${roofColor}" stroke="${strokeColor}" stroke-width="1.8" stroke-linejoin="round"/>
+        <rect x="9.5" y="14.5" width="${bType === 'warehouse' ? '5' : '4'}" height="6" rx="0.8" fill="${accentColor}" stroke="#0f172a" stroke-width="1.3"/>
       </svg>
     </div>`,
   });
@@ -157,12 +232,15 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
   onAddMeasurePoint,
   onMoveLandmark,
   onCameraUpdate,
+  onFlyComplete,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileGroupRef = useRef<L.LayerGroup | null>(null);
   const maskLayerRef = useRef<L.LayerGroup | null>(null);
   const roadLayerRef = useRef<L.LayerGroup | null>(null);
+  const roadCanvasRendererRef = useRef<L.Canvas | null>(null);
+  const roadStylesRef = useRef<Array<{ line: L.Polyline; baseW: number; isBorder: boolean; isDash: boolean }>>([]);
   const googleRouteLayerRef = useRef<L.LayerGroup | null>(null);
   const carLayerRef = useRef<L.LayerGroup | null>(null);
   const compiledRoadsRef = useRef<CompiledCartoonRoad[]>([]);
@@ -196,6 +274,7 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
     onAddMeasurePoint,
     onMoveLandmark,
     onCameraUpdate,
+    onFlyComplete,
   });
   propsRef.current = {
     measureMode,
@@ -210,56 +289,119 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
     onAddMeasurePoint,
     onMoveLandmark,
     onCameraUpdate,
+    onFlyComplete,
+  };
+
+  const get2dRoadBaseWeight = (highway: string): number => {
+    switch (highway) {
+      case 'motorway':
+      case 'trunk':
+        return 6.6;
+      case 'primary':
+        return 5.4;
+      case 'secondary':
+        return 4.5;
+      case 'tertiary':
+        return 3.8;
+      case 'residential':
+      case 'unclassified':
+      case 'living_street':
+        return 3.0;
+      case 'service':
+        return 2.5;
+      case 'track':
+        return 2.3;
+      case 'path':
+      case 'footway':
+      case 'pedestrian':
+      case 'cycleway':
+        return 2.0;
+      default:
+        return 2.6;
+    }
+  };
+
+  const getZoomWidthScale = (zoom: number): number => {
+    if (zoom >= 15) return 1.25;
+    if (zoom >= 13) return 1.0;
+    if (zoom >= 11) return 0.78;
+    return 0.62;
   };
 
   const drawGoogleAsphalt2D = (roads: RoadFeature[], visible: boolean) => {
+    const map = mapRef.current;
     const roadGrp = roadLayerRef.current;
     const carGrp = carLayerRef.current;
-    if (!roadGrp || !carGrp) return;
+    if (!map || !roadGrp || !carGrp) return;
 
     roadGrp.clearLayers();
     carGrp.clearLayers();
+    roadStylesRef.current = [];
     compiledRoadsRef.current = [];
     carMarkersRef.current = [];
 
     if (!visible || roads.length === 0) return;
 
+    const renderer =
+      roadCanvasRendererRef.current ??
+      L.canvas({
+        pane: map.getPane('roadPane') ? 'roadPane' : 'overlayPane',
+        padding: 0.5,
+      });
+    roadCanvasRendererRef.current = renderer;
+
     const compiledRoads = compileCartoonRoads(roads);
     compiledRoadsRef.current = compiledRoads;
 
-    compiledRoads.forEach((road) => {
-      const latLngs: L.LatLngExpression[] = road.feature.coords.map(([lon, lat]) => [lat, lon]);
-      const isTrunk = road.feature.highway === 'trunk';
-      const isPrimary = road.feature.highway === 'primary';
-      const isSecondary = road.feature.highway === 'secondary';
-      const baseW = isTrunk ? 4.8 : isPrimary ? 3.8 : isSecondary ? 3.2 : 2.6;
+    const zScale = getZoomWidthScale(map.getZoom());
 
-      L.polyline(latLngs, {
-        color: '#1e293b',
-        weight: baseW + 1.8,
-        opacity: 0.94,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-      }).addTo(roadGrp);
+    const precomputed = compiledRoads.map((road) => ({
+      road,
+      latLngs: road.feature.coords.map(([lon, lat]) => [lat, lon] as L.LatLngExpression),
+      baseW: get2dRoadBaseWeight(road.feature.highway),
+    }));
 
-      L.polyline(latLngs, {
-        color: '#4b5563',
-        weight: baseW,
+    // Pass 1: Dark outline casing (#111827) so intersections blend cleanly
+    precomputed.forEach(({ latLngs, baseW }) => {
+      const borderPad = baseW >= 4 ? 2.4 : 1.8;
+      const line = L.polyline(latLngs, {
+        renderer,
+        color: '#111827',
+        weight: (baseW + borderPad) * zScale,
         opacity: 0.96,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
       }).addTo(roadGrp);
+      roadStylesRef.current.push({ line, baseW: baseW + borderPad, isBorder: true, isDash: false });
+    });
 
-      if (isTrunk || isPrimary) {
-        L.polyline(latLngs, {
+    // Pass 2: Bold dark gray asphalt fill (#374151) for all roads including tracks & footpaths
+    precomputed.forEach(({ latLngs, baseW }) => {
+      const line = L.polyline(latLngs, {
+        renderer,
+        color: '#374151',
+        weight: baseW * zScale,
+        opacity: 0.98,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+      }).addTo(roadGrp);
+      roadStylesRef.current.push({ line, baseW, isBorder: false, isDash: false });
+    });
+
+    // Pass 3: Crisp centerline dashes for trunk & primary roads
+    precomputed.forEach(({ road, latLngs }) => {
+      if (road.feature.highway === 'trunk' || road.feature.highway === 'primary') {
+        const line = L.polyline(latLngs, {
+          renderer,
           color: '#f8fafc',
-          weight: 0.95,
-          opacity: 0.88,
-          dashArray: '4 6',
+          weight: 1.3 * zScale,
+          opacity: 0.92,
+          dashArray: '5 6',
           interactive: false,
         }).addTo(roadGrp);
+        roadStylesRef.current.push({ line, baseW: 1.3, isBorder: false, isDash: true });
       }
     });
 
@@ -364,7 +506,7 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
       center: [initialView.lat, initialView.lon],
       zoom: startZoom,
       minZoom: 8,
-      maxZoom: 18,
+      maxZoom: 20,
       maxBounds: bounds.pad(0.18),
       maxBoundsViscosity: 0.9,
       zoomControl: false,
@@ -382,9 +524,14 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
         attribution: spec.attribution,
         subdomains: lSpec.subdomains ?? [],
         crossOrigin: 'anonymous',
-        maxZoom: 18,
+        maxNativeZoom: basemapId === 'osm' ? 19 : 18,
+        maxZoom: 20,
       }).addTo(tileGroupRef.current!);
     });
+
+    const roadPane = map.createPane('roadPane');
+    roadPane.style.zIndex = '410';
+    roadPane.style.pointerEvents = 'none';
 
     maskLayerRef.current = L.layerGroup().addTo(map);
     roadLayerRef.current = L.layerGroup().addTo(map);
@@ -427,13 +574,11 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
 
         for (const item of markers) {
           const { car, marker } = item;
-          const road = roads[car.roadIndex];
+          const road = advanceCartoonCar(car, roads, dt);
           if (!road) continue;
-          car.progressKm += car.direction * car.speedKmPerSec * dt;
-          if (car.progressKm > road.totalKm) car.progressKm -= road.totalKm;
-          else if (car.progressKm < 0) car.progressKm += road.totalKm;
 
-          const liveLaneOffset = liveTrunkHalfKm * getRoadClassScale(road.feature.highway) * 0.46;
+          const classScale = getRoadClassScale(road.feature.highway);
+          const liveLaneOffset = liveTrunkHalfKm * classScale * (classScale >= 0.6 ? 0.46 : 0.18);
           sampleCartoonCarPose(road, car.progressKm, car.direction, liveLaneOffset, poseScratch);
           marker.setLatLng([poseScratch.lat, poseScratch.lon]);
           const iconEl = marker.getElement();
@@ -484,9 +629,14 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
         });
       }
 
-      const bldgPx = Math.round(Math.max(15, Math.min(34, 15 + ((z - 9) / 7) * 19)));
+      const bldgPx = compute2dBuildingPx(z);
       for (const lm of landmarkMarkersRef.current) {
         lm.marker.setIcon(buildCartoonBuildingDivIcon(lm.bType, lm.isSelected, bldgPx));
+      }
+
+      const rwScale = getZoomWidthScale(z);
+      for (const rs of roadStylesRef.current) {
+        rs.line.setStyle({ weight: rs.baseW * rwScale });
       }
     };
 
@@ -540,7 +690,8 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
         attribution: spec.attribution,
         subdomains: lSpec.subdomains ?? [],
         crossOrigin: 'anonymous',
-        maxZoom: 18,
+        maxNativeZoom: basemapId === 'osm' ? 19 : 18,
+        maxZoom: 20,
       });
       tl.addTo(grp);
     });
@@ -635,7 +786,7 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
     if (!layers.landmarks) return;
 
     const z = map.getZoom();
-    const bldgPx = Math.round(Math.max(15, Math.min(34, 15 + ((z - 9) / 7) * 19)));
+    const bldgPx = compute2dBuildingPx(z);
 
     landmarks.forEach((lm) => {
       const poi = landmarkToGeoPoi(lm);
@@ -649,14 +800,15 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
         gMetric.condition === 'ROUTE_EXISTS' &&
         gMetric.distanceMeters != null &&
         gMetric.durationMillis != null;
-      const isDraggable = !landmarksLocked && !lockedLandmarkLabels.includes(lm.label);
+      const isLocked = lockedLandmarkLabels.includes(lm.label);
+      const isDraggable = !landmarksLocked && !isLocked;
       const marker = L.marker([lm.lat, lm.lon], {
         icon: buildCartoonBuildingDivIcon(lm.buildingType, isSelected || isGoogleOrigin || isGoogleDest, bldgPx),
         draggable: isDraggable,
       });
 
       if (layers.labels) {
-        const tooltipLabel = isGoogleOrigin
+        const baseTooltipLabel = isGoogleOrigin
           ? `${lm.label} · ASAL`
           : hasGoogleMetric
           ? `${lm.label} · ${formatGoogleDistance(gMetric.distanceMeters)} · ${formatGoogleDuration(
@@ -665,6 +817,7 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
           : isGoogleDest
           ? `${lm.label} · TUJUAN`
           : lm.label;
+        const tooltipLabel = isLocked ? `🔒 ${baseTooltipLabel}` : baseTooltipLabel;
         marker.bindTooltip(tooltipLabel, {
           className: 'cartoon-poi-tooltip',
           direction: 'top',
@@ -774,13 +927,40 @@ export const LeafletMapView: React.FC<LeafletMapViewProps> = ({
     const map = mapRef.current;
     const el = containerRef.current;
     if (!map || !el || !flyRequest) return;
+    const flyId = flyRequest.id;
     const targetZ = distanceKmToLeafletZoom(
       flyRequest.distanceKm,
       flyRequest.lat,
       el.clientHeight || window.innerHeight,
       flyRequest.fovDeg
     );
-    map.flyTo([flyRequest.lat, flyRequest.lon], targetZ, { duration: 0.8 });
+
+    const curCenter = map.getCenter();
+    const curZ = map.getZoom();
+    const alreadyAtTarget =
+      Math.abs(curZ - targetZ) < 0.15 &&
+      Math.abs(curCenter.lat - flyRequest.lat) < 0.00015 &&
+      Math.abs(curCenter.lng - flyRequest.lon) < 0.00015;
+
+    if (alreadyAtTarget) {
+      const t = window.setTimeout(() => propsRef.current.onFlyComplete?.(flyId), 120);
+      return () => window.clearTimeout(t);
+    }
+
+    let settled = false;
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      map.off('moveend', onEnd);
+      propsRef.current.onFlyComplete?.(flyId);
+    };
+    map.once('moveend', onEnd);
+    map.flyTo([flyRequest.lat, flyRequest.lon], targetZ, { duration: 0.85 });
+
+    return () => {
+      settled = true;
+      map.off('moveend', onEnd);
+    };
   }, [flyRequest]);
 
   return (

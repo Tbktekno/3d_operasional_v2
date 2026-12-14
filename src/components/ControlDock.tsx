@@ -4,6 +4,7 @@ import {
   Car,
   ChevronDown,
   ChevronUp,
+  Lock,
   Map as MapIcon,
   Navigation2,
   Route,
@@ -31,9 +32,12 @@ interface ControlDockProps {
   onToggleLayer: (key: keyof LayerVisibility) => void;
   showAsphaltRoads: boolean;
   onToggleShowAsphaltRoads: () => void;
-  asphaltProgress?: { done: number; total: number } | null;
   showDistancePanel: boolean;
   onToggleDistancePanel: () => void;
+  showLockPanel: boolean;
+  onToggleLockPanel: () => void;
+  lockedLandmarkCount: number;
+  totalLandmarkCount: number;
   measureMode: boolean;
   onToggleMeasureMode: () => void;
   measurePoints: MeasurePoint[];
@@ -55,9 +59,12 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onToggleLayer,
   showAsphaltRoads,
   onToggleShowAsphaltRoads,
-  asphaltProgress = null,
   showDistancePanel,
   onToggleDistancePanel,
+  showLockPanel,
+  onToggleLockPanel,
+  lockedLandmarkCount,
+  totalLandmarkCount,
   measureMode,
   onToggleMeasureMode,
   measurePoints,
@@ -204,15 +211,15 @@ export const ControlDock: React.FC<ControlDockProps> = ({
             <button
               type="button"
               onClick={onToggleShowAsphaltRoads}
-              title="Tampilkan jalan aspal dari rute Google Maps antar semua landmark"
+              title="Tampilkan penegasan jalan peta Leaflet (abu-abu gelap)"
               className={`flex items-center gap-1.5 rounded-xl border-2 border-slate-900 px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
                 showAsphaltRoads
-                  ? 'bg-gray-600 text-white hover:bg-gray-500'
+                  ? 'bg-gray-700 text-white hover:bg-gray-600'
                   : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
               }`}
             >
               <Route className="h-3.5 w-3.5" />
-              <span>Aspal Google Maps</span>
+              <span>Jalan Peta</span>
             </button>
 
             <button
@@ -229,13 +236,23 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               <span>Jarak Google Maps</span>
             </button>
 
+            <button
+              type="button"
+              onClick={onToggleLockPanel}
+              title="Kunci titik lokasi tiap landmark, simpan sebagai posisi default, atau ekspor JSON/TXT"
+              className={`flex items-center gap-1.5 rounded-xl border-2 border-slate-900 px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
+                showLockPanel
+                  ? 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+                  : 'bg-slate-100 text-slate-800 hover:bg-emerald-100'
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5" />
+              <span>{`Kunci Titik (${lockedLandmarkCount}/${totalLandmarkCount})`}</span>
+            </button>
+
             <div className="flex items-center gap-1.5 rounded-xl border-2 border-slate-900 bg-amber-100 px-2.5 py-1 text-xs font-bold text-slate-900 whitespace-nowrap">
               <Car className="h-3.5 w-3.5 text-rose-600" />
-              <span>
-                {asphaltProgress && asphaltProgress.done < asphaltProgress.total
-                  ? `Aspal Google: ${asphaltProgress.done}/${asphaltProgress.total} rute`
-                  : `${carCount} truk di ${roadCount} aspal Google`}
-              </span>
+              <span>{`${carCount} truk di ${roadCount} ruas jalan`}</span>
             </div>
           </div>
 

@@ -54,8 +54,9 @@ type PanelTab = 'list' | 'matrix';
 
 function getBuildingTypeLabel(t: KonaweBuildingLandmark['buildingType']): string {
   if (t === 'office') return 'Kantor';
+  if (t === 'bulog') return 'Gudang Bulog';
   if (t === 'warehouse') return 'Gudang';
-  return 'Penggilingan';
+  return 'Pabrik Padi';
 }
 
 export const LandmarkDistancePanel: React.FC<LandmarkDistancePanelProps> = ({

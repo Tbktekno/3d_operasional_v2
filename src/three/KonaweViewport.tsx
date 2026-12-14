@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
+import { Lock } from 'lucide-react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -20,6 +21,7 @@ import {
   worldXZToLatLon,
 } from '../utils/geoProjection';
 import {
+  advanceCartoonCar,
   buildCartoonCarFleet,
   compileCartoonRoads,
   getLiveTrunkHalfWidthKm,
@@ -47,8 +49,10 @@ import {
   worldXZToAtlasUV,
 } from './leafletTileBridge';
 import {
+  createBulogSignTexture,
   createCartoonToonGradient,
   createContactShadowTexture,
+  createRiceMillSignTexture,
 } from './proceduralTextures';
 
 export interface LayerVisibility {
@@ -100,6 +104,7 @@ export interface ProjectedLabel {
   text: string;
   badge?: string;
   roleTag?: 'origin' | 'dest';
+  locked?: boolean;
   kind: GeoPoi['kind'];
   x: number;
   y: number;
@@ -131,6 +136,7 @@ interface KonaweViewportProps {
   onAddMeasurePoint: (pt: Omit<MeasurePoint, 'id'>) => void;
   onMoveLandmark: (label: string, lat: number, lon: number) => void;
   onCameraUpdate?: (telemetry: CameraTelemetry) => void;
+  onFlyComplete?: (flyId: number) => void;
 }
 
 const _vec3A = new THREE.Vector3();
@@ -267,10 +273,10 @@ function buildCartoonRoadGeometries(roads: CompiledCartoonRoad[]): {
         const bz = p0.z + tz * dEnd;
 
         dashPositions.push(
-          ax, 0.066, az,
-          ax, 0.066, az,
-          bx, 0.066, bz,
-          bx, 0.066, bz
+          ax, 0.003, az,
+          ax, 0.003, az,
+          bx, 0.003, bz,
+          bx, 0.003, bz
         );
         dashOffsets.push(
           nx * dashScale, nz * dashScale, 0, 0,
@@ -294,8 +300,8 @@ function buildCartoonRoadGeometries(roads: CompiledCartoonRoad[]): {
   dashGeo.computeBoundingSphere();
 
   return {
-    borderGeo: buildStrip(() => true, 1.0, 0.044),
-    asphaltGeo: buildStrip(() => true, 0.0, 0.058),
+    borderGeo: buildStrip(() => true, 1.0, 0.002),
+    asphaltGeo: buildStrip(() => true, 0.0, 0.0025),
     dashGeo,
   };
 }
@@ -462,6 +468,7 @@ function createCartoonRoadShaderMaterial(
     `,
     side: THREE.DoubleSide,
     transparent: opacity < 1,
+    depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: polyOffsetFactor,
     polygonOffsetUnits: polyOffsetFactor,
@@ -562,6 +569,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
   onAddMeasurePoint,
   onMoveLandmark,
   onCameraUpdate,
+  onFlyComplete,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
@@ -587,6 +595,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     onAddMeasurePoint,
     onMoveLandmark,
     onCameraUpdate,
+    onFlyComplete,
   });
   propsRef.current = {
     basemapId,
@@ -608,6 +617,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     onAddMeasurePoint,
     onMoveLandmark,
     onCameraUpdate,
+    onFlyComplete,
   };
 
   const sceneApiRef = useRef<{
@@ -672,11 +682,11 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     scene.fog = new THREE.FogExp2(skyHex, 0.00085);
 
     // Initialize camera from shared view state (100% interactive OrbitControls — NOT a video animation)
-    const camera = new THREE.PerspectiveCamera(initialView.fovDeg, width / height, 0.15, 900);
+    const camera = new THREE.PerspectiveCamera(initialView.fovDeg, width / height, 0.015, 900);
     const initTarget = latLonToWorldXZ(initialView.lat, initialView.lon);
     const initH = THREE.MathUtils.degToRad(initialView.headingDeg);
     const initP = THREE.MathUtils.degToRad(Math.max(12, Math.min(89, 90 - initialView.pitchDeg)));
-    const initD = Math.max(1.2, Math.min(220, initialView.distanceKm));
+    const initD = Math.max(0.07, Math.min(220, initialView.distanceKm));
 
     camera.position.set(
       initTarget.x - Math.sin(initH) * Math.cos(initP) * initD,
@@ -689,7 +699,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.08;
     controls.maxPolarAngle = Math.PI * 0.47;
-    controls.minDistance = 1.2;
+    controls.minDistance = 0.07;
     controls.maxDistance = 260;
     controls.panSpeed = 0.9;
     controls.rotateSpeed = 0.78;
@@ -794,7 +804,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
           const { x, z } = latLonToWorldXZ(latLng.lat, latLng.lng);
 
           positions[ptr++] = x;
-          positions[ptr++] = 0.025;
+          positions[ptr++] = 0.001;
           positions[ptr++] = z;
 
           uvs[uvPtr++] = tx;
@@ -825,7 +835,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
       const viewportH = renderer.domElement.clientHeight || window.innerHeight;
       const visibleHeightKm = 2 * dist * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5);
       const kmPerPx = visibleHeightKm / Math.max(1, viewportH);
-      const targetZoom = kmPerPxToLeafletZoom(kmPerPx, targetLatLon.lat);
+      const targetZoom = Math.min(18, kmPerPxToLeafletZoom(kmPerPx, targetLatLon.lat));
 
       const baseZoom = activeAtlas?.zoom ?? 10;
       if (targetZoom <= baseZoom) {
@@ -834,8 +844,9 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         return;
       }
 
-      const halfSpanKm = Math.max(2.0, Math.min(55, visibleHeightKm * 1.15));
-      const key = `${propsRef.current.basemapId}:${targetZoom}:${targetLatLon.lat.toFixed(2)}:${targetLatLon.lon.toFixed(2)}`;
+      const halfSpanKm = Math.max(1.2, Math.min(55, visibleHeightKm * 1.15));
+      const coordPrec = targetZoom >= 15 ? 3 : 2;
+      const key = `${propsRef.current.basemapId}:${targetZoom}:${targetLatLon.lat.toFixed(coordPrec)}:${targetLatLon.lon.toFixed(coordPrec)}`;
       if (!force && key === lastDetailKey) return;
       lastDetailKey = key;
 
@@ -968,9 +979,9 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
       uBorderKm: { value: 0.025 },
     };
 
-    const roadBorderMat = createCartoonRoadShaderMaterial(0x1e293b, 0.94, roadScaleUniforms, -3);
-    const roadAsphaltMat = createCartoonRoadShaderMaterial(0x4b5563, 0.96, roadScaleUniforms, -4);
-    const roadDashMat = createCartoonRoadShaderMaterial(0xf8fafc, 0.88, roadScaleUniforms, -5);
+    const roadBorderMat = createCartoonRoadShaderMaterial(0x111827, 0.96, roadScaleUniforms, -4);
+    const roadAsphaltMat = createCartoonRoadShaderMaterial(0x374151, 0.98, roadScaleUniforms, -6);
+    const roadDashMat = createCartoonRoadShaderMaterial(0xf8fafc, 0.92, roadScaleUniforms, -8);
 
     const roadBorderMesh = new THREE.Mesh(new THREE.BufferGeometry(), roadBorderMat);
     roadBorderMesh.renderOrder = 3;
@@ -988,9 +999,9 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     googleRouteGroup.visible = propsRef.current.layers.landmarks;
     scene.add(googleRouteGroup);
 
-    const gRouteBorderMat = createCartoonRoadShaderMaterial(0x1e3a8a, 0.96, roadScaleUniforms, -8);
-    const gRouteFillMat = createCartoonRoadShaderMaterial(0x38bdf8, 0.98, roadScaleUniforms, -9);
-    const gRouteDashMat = createCartoonRoadShaderMaterial(0xeff6ff, 0.9, roadScaleUniforms, -10);
+    const gRouteBorderMat = createCartoonRoadShaderMaterial(0x1e3a8a, 0.96, roadScaleUniforms, -10);
+    const gRouteFillMat = createCartoonRoadShaderMaterial(0x38bdf8, 0.98, roadScaleUniforms, -11);
+    const gRouteDashMat = createCartoonRoadShaderMaterial(0xeff6ff, 0.9, roadScaleUniforms, -12);
 
     const gRouteBorderMesh = new THREE.Mesh(new THREE.BufferGeometry(), gRouteBorderMat);
     gRouteBorderMesh.renderOrder = 8;
@@ -1009,10 +1020,10 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
       const { borderGeo: gB, fillGeo: gF, dashGeo: gD } = buildDynamicRibbonGeometries(
         polys,
         0.92,
-        0.078,
-        0.084,
+        0.004,
+        0.0045,
         true,
-        0.088
+        0.005
       );
       gRouteBorderMesh.geometry.dispose();
       gRouteBorderMesh.geometry = gB;
@@ -1080,7 +1091,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
     const carShadowInst = new THREE.InstancedMesh(carShadowGeo, carShadowMat, MAX_CARTOON_CARS);
     carShadowInst.frustumCulled = false;
-    carShadowInst.renderOrder = 5;
+    carShadowInst.renderOrder = 6;
     carShadowInst.count = 0;
 
     scene.add(
@@ -1134,7 +1145,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
       // Match road ribbon widths & truck sizes to Leaflet 2D proportions at every zoom depth
       const liveTrunkHalfKm = getLiveTrunkHalfWidthKm(kmPerPx);
       roadScaleUniforms.uHalfWidthKm.value = liveTrunkHalfKm;
-      roadScaleUniforms.uBorderKm.value = Math.max(0.002, Math.min(0.03, kmPerPx * 0.7));
+      roadScaleUniforms.uBorderKm.value = Math.max(0.003, Math.min(0.042, kmPerPx * 0.95));
 
       const showCars = cartoonRoadGroup.visible && activeCarCount > 0;
       carBodyInst.visible = showCars;
@@ -1147,23 +1158,20 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
       for (let i = 0; i < activeCarCount; i++) {
         const car = carFleet[i];
-        const road = compiledRoads[car.roadIndex];
+        const road = advanceCartoonCar(car, compiledRoads, dt);
         if (!road) continue;
-        car.progressKm += car.direction * car.speedKmPerSec * dt;
-        if (car.progressKm > road.totalKm) car.progressKm -= road.totalKm;
-        else if (car.progressKm < 0) car.progressKm += road.totalKm;
 
         const classScale = getRoadClassScale(road.feature.highway);
         const liveRoadHalfW = liveTrunkHalfKm * classScale;
-        const liveLaneOffset = liveRoadHalfW * 0.46;
+        const liveLaneOffset = liveRoadHalfW * (classScale >= 0.6 ? 0.46 : 0.18);
 
         sampleCartoonCarPose(road, car.progressKm, car.direction, liveLaneOffset, _sampledPose);
 
-        // Scale truck proportionally with road width
-        const s = Math.max(0.034, liveTrunkHalfKm * (3.2 + classScale * 2.0));
+        // Scale truck proportionally with road width so trucks fit even on footpaths
+        const s = Math.max(0.016, liveTrunkHalfKm * (2.3 + classScale * 2.4));
         const bob = Math.abs(Math.sin(elapsedSec * 5.2 + car.bobPhase)) * 0.012 * s;
 
-        _carDummy.position.set(_sampledPose.x, 0.066 + bob, _sampledPose.z);
+        _carDummy.position.set(_sampledPose.x, 0.0035 + bob, _sampledPose.z);
         _carDummy.rotation.set(0, _sampledPose.yawRad, 0);
         _carDummy.scale.set(s, s, s);
         _carDummy.updateMatrix();
@@ -1174,7 +1182,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         carWheelsInst.setMatrixAt(i, _carDummy.matrix);
         carHeadlightsInst.setMatrixAt(i, _carDummy.matrix);
 
-        _carDummy.position.set(_sampledPose.x, 0.064, _sampledPose.z);
+        _carDummy.position.set(_sampledPose.x, 0.0032, _sampledPose.z);
         _carDummy.updateMatrix();
         carShadowInst.setMatrixAt(i, _carDummy.matrix);
       }
@@ -1256,7 +1264,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         let count = 0;
         for (let idx = 0; idx < treePositions.length; idx++) {
           const tp = treePositions[idx];
-          if (compiledRoads.length > 0 && minDistSqToCompiledRoads(tp.x, tp.z, compiledRoads) < 0.85 * 0.85) {
+          if (compiledRoads.length > 0 && minDistSqToCompiledRoads(tp.x, tp.z, compiledRoads) < 0.34 * 0.34) {
             continue;
           }
           _carDummy.position.set(tp.x, 0.02, tp.z);
@@ -1380,18 +1388,42 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
     const yardPadGeo = new THREE.BoxGeometry(1.12, 0.06, 0.88);
     yardPadGeo.translate(0, 0.03, 0);
-    const millBodyGeo = new THREE.BoxGeometry(0.68, 0.42, 0.54);
-    millBodyGeo.translate(-0.08, 0.27, 0);
-    const millRoofGeo = new THREE.ConeGeometry(0.52, 0.34, 4);
+    // Composite Rice Mill Factory (Pabrik Penggilingan Padi) geometries
+    const millPlinthGeo = new THREE.BoxGeometry(1.06, 0.07, 0.72);
+    millPlinthGeo.translate(0, 0.065, 0);
+    const millBodyGeo = new THREE.BoxGeometry(0.66, 0.44, 0.56);
+    millBodyGeo.translate(-0.14, 0.30, 0);
+    const millRoofGeo = new THREE.ConeGeometry(0.52, 0.30, 4);
     millRoofGeo.rotateY(Math.PI / 4);
-    millRoofGeo.scale(1.12, 1, 0.92);
-    millRoofGeo.translate(-0.08, 0.65, 0);
-    const siloBodyGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.62, 10);
-    siloBodyGeo.translate(0.36, 0.37, -0.06);
-    const siloCapGeo = new THREE.ConeGeometry(0.16, 0.14, 10);
-    siloCapGeo.translate(0.36, 0.75, -0.06);
-    const doorGeo = new THREE.BoxGeometry(0.22, 0.24, 0.04);
-    doorGeo.translate(-0.08, 0.18, 0.27);
+    millRoofGeo.scale(1.08, 1, 0.94);
+    millRoofGeo.translate(-0.14, 0.67, 0);
+    const millMonitorGeo = new THREE.BoxGeometry(0.36, 0.08, 0.14);
+    millMonitorGeo.translate(-0.14, 0.82, 0);
+    const millChimneyGeo = new THREE.CylinderGeometry(0.055, 0.072, 0.72, 10);
+    millChimneyGeo.translate(-0.36, 0.62, -0.20);
+    const millChimneyBandGeo = new THREE.CylinderGeometry(0.066, 0.066, 0.07, 10);
+    millChimneyBandGeo.translate(-0.36, 0.88, -0.20);
+    const millSteamGeo = new THREE.SphereGeometry(0.068, 8, 8);
+    millSteamGeo.translate(-0.34, 1.05, -0.20);
+    const siloBodyGeo = new THREE.CylinderGeometry(0.14, 0.14, 0.64, 12);
+    siloBodyGeo.translate(0.34, 0.40, -0.11);
+    const siloCapGeo = new THREE.ConeGeometry(0.165, 0.16, 12);
+    siloCapGeo.translate(0.34, 0.80, -0.11);
+    const siloSubBodyGeo = new THREE.CylinderGeometry(0.105, 0.105, 0.48, 12);
+    siloSubBodyGeo.translate(0.35, 0.32, 0.16);
+    const siloSubCapGeo = new THREE.ConeGeometry(0.125, 0.13, 12);
+    siloSubCapGeo.translate(0.35, 0.62, 0.16);
+    const millChuteGeo = new THREE.BoxGeometry(0.32, 0.055, 0.065);
+    millChuteGeo.rotateZ(-0.28);
+    millChuteGeo.translate(0.14, 0.69, -0.09);
+    const millSignGeo = new THREE.BoxGeometry(0.50, 0.11, 0.03);
+    millSignGeo.translate(-0.14, 0.44, 0.285);
+    const millAwningGeo = new THREE.BoxGeometry(0.38, 0.045, 0.13);
+    millAwningGeo.translate(-0.14, 0.34, 0.33);
+    const doorGeo = new THREE.BoxGeometry(0.28, 0.23, 0.04);
+    doorGeo.translate(-0.14, 0.20, 0.275);
+    const millSackGeo = new THREE.BoxGeometry(0.16, 0.10, 0.12);
+    millSackGeo.translate(0.12, 0.13, 0.28);
 
     const whBodyGeo = new THREE.BoxGeometry(0.94, 0.44, 0.58);
     whBodyGeo.translate(0, 0.28, 0);
@@ -1415,16 +1447,48 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     const offTrimGeo = new THREE.BoxGeometry(0.26, 0.08, 0.06);
     offTrimGeo.translate(0, 0.67, 0.26);
 
+    // Orange Bulog Rice Warehouse composite geometries (9 distinct parts)
+    const bulogPlinthGeo = new THREE.BoxGeometry(1.04, 0.08, 0.68);
+    bulogPlinthGeo.translate(0, 0.08, 0);
+    const bulogBodyGeo = new THREE.BoxGeometry(1.0, 0.44, 0.64);
+    bulogBodyGeo.translate(0, 0.34, 0);
+    const bulogRoofGeo = new THREE.ConeGeometry(0.72, 0.28, 4);
+    bulogRoofGeo.rotateY(Math.PI / 4);
+    bulogRoofGeo.scale(1.16, 1, 0.86);
+    bulogRoofGeo.translate(0, 0.69, 0);
+    const bulogVentGeo = new THREE.BoxGeometry(0.56, 0.09, 0.16);
+    bulogVentGeo.translate(0, 0.85, 0);
+    const bulogSignGeo = new THREE.BoxGeometry(0.68, 0.13, 0.03);
+    bulogSignGeo.translate(0, 0.49, 0.33);
+    const bulogAwningGeo = new THREE.BoxGeometry(0.54, 0.05, 0.16);
+    bulogAwningGeo.translate(0, 0.38, 0.38);
+    const bulogDoorGeo = new THREE.BoxGeometry(0.42, 0.28, 0.04);
+    bulogDoorGeo.translate(0, 0.2, 0.32);
+    const bulogSackGeo = new THREE.BoxGeometry(0.2, 0.12, 0.14);
+    bulogSackGeo.translate(0.36, 0.12, 0.37);
+
     const yardMat = new THREE.MeshToonMaterial({ color: 0x334155, gradientMap: toonGradient });
     const wallCreamMat = new THREE.MeshToonMaterial({ color: 0xfffbeb, gradientMap: toonGradient });
     const millRoofMat = new THREE.MeshToonMaterial({ color: 0xea580c, gradientMap: toonGradient });
     const siloMetalMat = new THREE.MeshToonMaterial({ color: 0xcbd5e1, gradientMap: toonGradient });
     const siloGoldMat = new THREE.MeshToonMaterial({ color: 0xfacc15, gradientMap: toonGradient });
-    const timberDoorMat = new THREE.MeshToonMaterial({ color: 0x78350f, gradientMap: toonGradient });
     const whRoofMat = new THREE.MeshToonMaterial({ color: 0x0284c7, gradientMap: toonGradient });
     const whDoorMat = new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: toonGradient });
     const offRoofMat = new THREE.MeshToonMaterial({ color: 0x10b981, gradientMap: toonGradient });
     const offGlassMat = new THREE.MeshToonMaterial({ color: 0x1e293b, gradientMap: toonGradient });
+    const bulogOrangeMat = new THREE.MeshToonMaterial({ color: 0xf97316, gradientMap: toonGradient });
+    const bulogRoofMat = new THREE.MeshToonMaterial({ color: 0xc2410c, gradientMap: toonGradient });
+    const bulogAccentOrangeMat = new THREE.MeshToonMaterial({ color: 0xfb923c, gradientMap: toonGradient });
+    const bulogNavyMat = new THREE.MeshToonMaterial({ color: 0x1e3a8a, gradientMap: toonGradient });
+    const bulogRiceSackMat = new THREE.MeshToonMaterial({ color: 0xfef3c7, gradientMap: toonGradient });
+    const bulogSignTex = createBulogSignTexture(maxAniso);
+    const bulogSignMat = new THREE.MeshBasicMaterial({ map: bulogSignTex });
+    const millSignTex = createRiceMillSignTexture(maxAniso);
+    const millSignMat = new THREE.MeshBasicMaterial({ map: millSignTex });
+    const millMonitorMat = new THREE.MeshToonMaterial({ color: 0xf59e0b, gradientMap: toonGradient });
+    const millChimneyMat = new THREE.MeshToonMaterial({ color: 0x475569, gradientMap: toonGradient });
+    const millGreenMat = new THREE.MeshToonMaterial({ color: 0x15803d, gradientMap: toonGradient });
+    const millSteamMat = new THREE.MeshToonMaterial({ color: 0xf8fafc, gradientMap: toonGradient });
     const landmarkHitGeo = new THREE.SphereGeometry(1.15, 8, 8);
     const landmarkHitMeshes: THREE.Mesh[] = [];
 
@@ -1460,6 +1524,20 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         const trim = new THREE.Mesh(offTrimGeo, siloGoldMat);
         group.add(body, roof, glass, trim);
         baseTopY = 1.06;
+      } else if (lm.buildingType === 'bulog') {
+        const plinth = new THREE.Mesh(bulogPlinthGeo, wallCreamMat);
+        const body = new THREE.Mesh(bulogBodyGeo, bulogOrangeMat);
+        body.castShadow = true;
+        const roof = new THREE.Mesh(bulogRoofGeo, bulogRoofMat);
+        roof.castShadow = true;
+        const vent = new THREE.Mesh(bulogVentGeo, bulogAccentOrangeMat);
+        vent.castShadow = true;
+        const sign = new THREE.Mesh(bulogSignGeo, bulogSignMat);
+        const awning = new THREE.Mesh(bulogAwningGeo, bulogNavyMat);
+        const door = new THREE.Mesh(bulogDoorGeo, siloMetalMat);
+        const sack = new THREE.Mesh(bulogSackGeo, bulogRiceSackMat);
+        group.add(plinth, body, roof, vent, sign, awning, door, sack);
+        baseTopY = 1.06;
       } else if (lm.buildingType === 'warehouse') {
         const body = new THREE.Mesh(whBodyGeo, wallCreamMat);
         body.castShadow = true;
@@ -1470,16 +1548,47 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         group.add(body, roof, bay, awning);
         baseTopY = 0.9;
       } else {
+        const plinth = new THREE.Mesh(millPlinthGeo, siloMetalMat);
         const body = new THREE.Mesh(millBodyGeo, wallCreamMat);
         body.castShadow = true;
         const roof = new THREE.Mesh(millRoofGeo, millRoofMat);
         roof.castShadow = true;
+        const monitor = new THREE.Mesh(millMonitorGeo, millMonitorMat);
+        monitor.castShadow = true;
+        const chimney = new THREE.Mesh(millChimneyGeo, millChimneyMat);
+        chimney.castShadow = true;
+        const chimneyBand = new THREE.Mesh(millChimneyBandGeo, siloGoldMat);
+        const steam = new THREE.Mesh(millSteamGeo, millSteamMat);
         const silo = new THREE.Mesh(siloBodyGeo, siloMetalMat);
         silo.castShadow = true;
         const cap = new THREE.Mesh(siloCapGeo, siloGoldMat);
-        const door = new THREE.Mesh(doorGeo, timberDoorMat);
-        group.add(body, roof, silo, cap, door);
-        baseTopY = 0.94;
+        const siloSub = new THREE.Mesh(siloSubBodyGeo, siloMetalMat);
+        siloSub.castShadow = true;
+        const capSub = new THREE.Mesh(siloSubCapGeo, siloGoldMat);
+        const chute = new THREE.Mesh(millChuteGeo, siloMetalMat);
+        const sign = new THREE.Mesh(millSignGeo, millSignMat);
+        const awning = new THREE.Mesh(millAwningGeo, millGreenMat);
+        const door = new THREE.Mesh(doorGeo, millChimneyMat);
+        const sack = new THREE.Mesh(millSackGeo, bulogRiceSackMat);
+        group.add(
+          plinth,
+          body,
+          roof,
+          monitor,
+          chimney,
+          chimneyBand,
+          steam,
+          silo,
+          cap,
+          siloSub,
+          capSub,
+          chute,
+          sign,
+          awning,
+          door,
+          sack
+        );
+        baseTopY = 1.08;
       }
 
       const hitMesh = new THREE.Mesh(landmarkHitGeo, hitMat);
@@ -1524,15 +1633,14 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
     function updatePoiZoomScales() {
       const viewportH = renderer.domElement.clientHeight || window.innerHeight;
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5);
-      const selectedLabel = propsRef.current.selectedPoi?.label;
 
       for (const anchor of poiAnchors) {
         _vec3B.set(anchor.x, 0, anchor.z);
-        const distToPin = Math.max(0.8, camera.position.distanceTo(_vec3B));
+        const distToPin = Math.max(0.35, camera.position.distanceTo(_vec3B));
         const pinKmPerPx = (2 * distToPin * tanHalfFov) / Math.max(1, viewportH);
         const pinScale = THREE.MathUtils.clamp(
           Math.pow(pinKmPerPx / 0.048, 0.84) * 0.92,
-          0.032,
+          0.016,
           1.9
         );
         anchor.currentScale = pinScale;
@@ -1542,49 +1650,26 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
           1.14
         );
         anchor.group.scale.setScalar(pinScale);
-
-        if (selectionHalo.visible && selectedLabel === anchor.poi.label) {
-          selectionHalo.scale.setScalar(pinScale);
-          selectionHalo.position.y = Math.max(0.05, 0.14 * pinScale);
-        }
       }
 
       for (const lm of landmarkAnchors) {
         _vec3B.set(lm.x, 0, lm.z);
-        const distToBldg = Math.max(0.8, camera.position.distanceTo(_vec3B));
+        const distToBldg = Math.max(0.06, camera.position.distanceTo(_vec3B));
         const bKmPerPx = (2 * distToBldg * tanHalfFov) / Math.max(1, viewportH);
         const bScale = THREE.MathUtils.clamp(
           Math.pow(bKmPerPx / 0.048, 0.88) * 0.54,
-          0.028,
+          0.032,
           1.15
         );
         lm.currentScale = bScale;
         lm.currentLabelScale = THREE.MathUtils.clamp(
-          0.82 + Math.pow(0.048 / Math.max(0.004, bKmPerPx), 0.22) * 0.14,
-          0.82,
-          1.08
+          0.84 + Math.pow(0.048 / Math.max(0.002, bKmPerPx), 0.22) * 0.14,
+          0.84,
+          1.18
         );
         lm.group.scale.setScalar(bScale);
-
-        if (selectionHalo.visible && selectedLabel === lm.poi.label) {
-          selectionHalo.scale.setScalar(bScale * 0.72);
-          selectionHalo.position.y = Math.max(0.04, 0.08 * bScale);
-        }
       }
     }
-
-    const haloGeo = new THREE.RingGeometry(1.15, 1.65, 32);
-    haloGeo.rotateX(-Math.PI / 2);
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xfbbf24,
-      side: THREE.DoubleSide,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-    });
-    const selectionHalo = new THREE.Mesh(haloGeo, haloMat);
-    selectionHalo.visible = false;
-    scene.add(selectionHalo);
 
     const customPolyGroup = new THREE.Group();
     scene.add(customPolyGroup);
@@ -1691,6 +1776,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
     const flyState = {
       active: false,
+      activeFlyId: null as number | null,
       targetCamPos: new THREE.Vector3(),
       targetLookAt: new THREE.Vector3(),
       targetFov: initialView.fovDeg,
@@ -1731,6 +1817,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         return {};
       };
 
+      const lockedSet = new Set(propsRef.current.lockedLandmarkLabels);
+
       const tryPlaceLabel = (
         key: string,
         text: string,
@@ -1741,7 +1829,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         scale: number,
         forceAlways: boolean,
         badge?: string,
-        roleTag?: 'origin' | 'dest'
+        roleTag?: 'origin' | 'dest',
+        locked?: boolean
       ) => {
         _vec3A.set(wx, wy, wz);
         _vec3A.project(camera);
@@ -1751,7 +1840,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         const inBounds = sx > 36 && sx < w - 36 && sy > 44 && sy < h - 84;
         if (!inFront || !inBounds) return;
 
-        const fullLen = text.length + (badge ? badge.length + 2 : 0);
+        const fullLen = text.length + (badge ? badge.length + 2 : 0) + (locked ? 2 : 0);
         const estW = Math.min(260, fullLen * 6.5 + 24) * scale;
         const estH = 22 * scale;
         const box = {
@@ -1774,6 +1863,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
           text,
           badge,
           roleTag,
+          locked,
           kind,
           x: Math.round(sx),
           y: Math.round(sy),
@@ -1818,7 +1908,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
               lm.currentLabelScale,
               true,
               badge,
-              roleTag
+              roleTag,
+              lockedSet.has(lm.poi.label)
             );
           }
         }
@@ -1846,7 +1937,13 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         if (showLandmarks) {
           const orderedLandmarks = [...landmarkAnchors].sort((a, b) => {
             const rank = (k: GeoPoi['kind']) =>
-              k === 'building-office' ? 0 : k === 'building-warehouse' ? 1 : 2;
+              k === 'building-office'
+                ? 0
+                : k === 'building-bulog'
+                ? 1
+                : k === 'building-warehouse'
+                ? 2
+                : 3;
             return rank(a.poi.kind) - rank(b.poi.kind);
           });
           for (const lm of orderedLandmarks) {
@@ -1862,7 +1959,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
               lm.currentLabelScale,
               false,
               badge,
-              roleTag
+              roleTag,
+              lockedSet.has(lm.poi.label)
             );
           }
         }
@@ -1940,7 +2038,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         elapsedSec += dt;
 
         if (flyState.active) {
-          const lambda = 5.5;
+          const lambda = 6.2;
           camera.position.x = THREE.MathUtils.damp(camera.position.x, flyState.targetCamPos.x, lambda, dt);
           camera.position.y = THREE.MathUtils.damp(camera.position.y, flyState.targetCamPos.y, lambda, dt);
           camera.position.z = THREE.MathUtils.damp(camera.position.z, flyState.targetCamPos.z, lambda, dt);
@@ -1956,9 +2054,14 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
           const distPos = camera.position.distanceTo(flyState.targetCamPos);
           const distTgt = controls.target.distanceTo(flyState.targetLookAt);
-          if (distPos < 0.05 && distTgt < 0.05) {
+          if (distPos < 0.035 && distTgt < 0.035) {
             flyState.active = false;
+            const completedFlyId = flyState.activeFlyId;
+            flyState.activeFlyId = null;
             scheduleDetailRefresh(true);
+            if (completedFlyId !== null) {
+              propsRef.current.onFlyComplete?.(completedFlyId);
+            }
           }
         }
 
@@ -2004,6 +2107,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
     const onControlsStart = () => {
       flyState.active = false;
+      flyState.activeFlyId = null;
     };
     const onControlsChange = () => {
       projectOverlayLabels();
@@ -2080,14 +2184,6 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
           draggingLandmark.group.position.set(hitPt.x, 0, hitPt.z);
           draggingLandmark.poi = { ...draggingLandmark.poi, lat, lon };
           draggingLandmark.hitMesh.userData.poi = draggingLandmark.poi;
-
-          if (
-            selectionHalo.visible &&
-            propsRef.current.selectedPoi?.label === draggingLandmark.poi.label
-          ) {
-            selectionHalo.position.x = hitPt.x;
-            selectionHalo.position.z = hitPt.z;
-          }
 
           const utm = latLonToUtm51S(lat, lon);
           propsRef.current.onHoverTelemetry({
@@ -2274,24 +2370,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
         rebuildCustomPolygons(polys);
         requestRender();
       },
-      updateSelectionHalo: (poi: GeoPoi | null) => {
-        if (poi) {
-          const poiAnchor = poiAnchors.find((a) => a.poi.label === poi.label);
-          const lmAnchor = landmarkAnchors.find((a) => a.poi.label === poi.label);
-          const { x, z } = latLonToWorldXZ(poi.lat, poi.lon);
-          if (lmAnchor) {
-            const s = lmAnchor.currentScale * 0.72;
-            selectionHalo.position.set(x, Math.max(0.04, 0.08 * lmAnchor.currentScale), z);
-            selectionHalo.scale.setScalar(s);
-          } else {
-            const s = poiAnchor?.currentScale ?? 1;
-            selectionHalo.position.set(x, Math.max(0.05, 0.14 * s), z);
-            selectionHalo.scale.setScalar(s);
-          }
-          selectionHalo.visible = true;
-        } else {
-          selectionHalo.visible = false;
-        }
+      updateSelectionHalo: (_poi: GeoPoi | null) => {
         projectOverlayLabels();
         requestRender();
       },
@@ -2301,7 +2380,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
         const hRad = THREE.MathUtils.degToRad(req.headingDeg);
         const pRad = THREE.MathUtils.degToRad(Math.max(12, Math.min(89, 90 - req.pitchDeg)));
-        const d = Math.max(1.2, Math.min(220, req.distanceKm));
+        const d = Math.max(0.07, Math.min(220, req.distanceKm));
 
         flyState.targetCamPos.set(
           x - Math.sin(hRad) * Math.cos(pRad) * d,
@@ -2309,6 +2388,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
           z + Math.cos(hRad) * Math.cos(pRad) * d
         );
         flyState.targetFov = Math.max(20, Math.min(65, req.fovDeg));
+        flyState.activeFlyId = req.id;
         flyState.active = true;
         requestRender();
       },
@@ -2342,6 +2422,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
       controls.dispose();
       shadowTex.dispose();
       toonGradient.dispose();
+      bulogSignTex.dispose();
+      millSignTex.dispose();
 
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh || (obj as THREE.Line).isLine) {
@@ -2400,7 +2482,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
 
   useEffect(() => {
     sceneApiRef.current?.refreshLabels();
-  }, [googleOriginLabel, googleDestinationLabel, googleMetricsFromOrigin]);
+  }, [googleOriginLabel, googleDestinationLabel, googleMetricsFromOrigin, lockedLandmarkLabels]);
 
   useEffect(() => {
     sceneApiRef.current?.updateCustomPolygons(customPolygons);
@@ -2455,6 +2537,8 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
                       ? 'bg-emerald-200 text-slate-950 hover:bg-emerald-100'
                       : lbl.kind === 'building-office'
                       ? 'bg-emerald-100 text-slate-950 hover:bg-emerald-50'
+                      : lbl.kind === 'building-bulog'
+                      ? 'bg-orange-300 text-slate-950 hover:bg-orange-200'
                       : lbl.kind === 'building-warehouse'
                       ? 'bg-sky-100 text-slate-950 hover:bg-sky-50'
                       : lbl.kind === 'building-mill'
@@ -2462,6 +2546,7 @@ export const KonaweViewport: React.FC<KonaweViewportProps> = ({
                       : 'bg-[#fffdf7] text-slate-900 hover:bg-sky-100'
                   }`}
                 >
+                  {lbl.locked && <Lock className="h-2.5 w-2.5 shrink-0 text-emerald-700" />}
                   <span>{lbl.text}</span>
                   {lbl.badge && (
                     <span

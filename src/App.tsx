@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider, useMapsLibrary } from '@vis.gl/react-google-maps';
+import { CloudTransitionOverlay } from './components/CloudTransitionOverlay';
 import { ControlDock, type AppViewMode } from './components/ControlDock';
 import { LandmarkDistancePanel } from './components/LandmarkDistancePanel';
+import { LandmarkLockPanel } from './components/LandmarkLockPanel';
 import { LeafletMapView } from './components/LeafletMapView';
 import {
   GOOGLE_EARTH_SOURCE,
@@ -13,8 +15,9 @@ import {
   landmarkToGeoPoi,
   type KonaweBuildingLandmark,
 } from './data/konaweLandmarks';
-import { type RoadFeature } from './data/konaweRoads';
+import { KONAWE_CARTOON_ROADS } from './data/konaweRoads';
 import type { LeafletBasemapId } from './three/leafletTileBridge';
+import { EmptyLandscapeScene } from './three/EmptyLandscapeScene';
 import {
   KonaweViewport,
   type CameraFlyRequest,
@@ -25,11 +28,8 @@ import {
   type SharedCameraView,
 } from './three/KonaweViewport';
 import {
-  buildGoogleNetworkRoadFeatures,
   clearLatchedError,
-  computeLandmarkSpanningEdges,
   fetchGoogleFullMatrix,
-  fetchGoogleLandmarkAsphaltNetwork,
   fetchGoogleMatrixFromOrigin,
   fetchGoogleRouteBetweenLandmarks,
   getCachedMetricsForOrigin,
@@ -43,23 +43,31 @@ import {
   type LandmarkPairMetric,
 } from './utils/googleMapsRoutes';
 import { buildCartoonCarFleet, compileCartoonRoads } from './utils/roadTraffic';
+import {
+  downloadLandmarksJson,
+  downloadLandmarksTxt,
+  fetchServerLandmarksDefault,
+  getLocalSnapshotUpdatedAt,
+  LANDMARK_LOCKED_KEY,
+  LANDMARK_POSITIONS_KEY,
+  loadSavedLandmarkPositions,
+  loadSavedLockedLabels,
+  parseLandmarksFileText,
+  persistLiveLandmarkState,
+  saveLandmarksAsDefault,
+  type LandmarkPositionMap,
+} from './utils/landmarkStorage';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY ?? '').trim();
-const LANDMARK_POSITIONS_KEY = 'konawe_landmark_positions_v1';
-const EMPTY_LOCKED_LABELS: string[] = [];
 
-type LandmarkPositionMap = Record<string, { lat: number; lon: number }>;
-
-function loadSavedLandmarkPositions(): LandmarkPositionMap {
-  try {
-    const raw = localStorage.getItem(LANDMARK_POSITIONS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as LandmarkPositionMap) : {};
-  } catch {
-    return {};
-  }
-}
+const WAREHOUSE_TRANSITION_LABELS = new Set([
+  'JR PERKASA',
+  'SRG PEMDA KONAWE',
+  'GD MATAIWOI',
+  'CV. SINAR PERMAI',
+  'GD MOWANGGU TOROALA',
+  'GD TUOY',
+]);
 
 const CARDINAL_DIRS = ['U', 'TL', 'T', 'TG', 'S', 'BD', 'B', 'BL'] as const;
 
@@ -87,8 +95,6 @@ interface GoogleRoutesControllerProps {
   onFullMatrixLoading: (loading: boolean) => void;
   onFullMatrixProgress: (progress: { done: number; total: number } | null) => void;
   onFullMatrixComplete: () => void;
-  onAsphaltRoadsUpdate: (roads: RoadFeature[]) => void;
-  onAsphaltProgress: (progress: { done: number; total: number } | null) => void;
 }
 
 function GoogleRoutesController({
@@ -110,8 +116,6 @@ function GoogleRoutesController({
   onFullMatrixLoading,
   onFullMatrixProgress,
   onFullMatrixComplete,
-  onAsphaltRoadsUpdate,
-  onAsphaltProgress,
 }: GoogleRoutesControllerProps) {
   const routesLib = useMapsLibrary('routes');
   const coreLib = useMapsLibrary('core');
@@ -130,8 +134,6 @@ function GoogleRoutesController({
     onFullMatrixLoading,
     onFullMatrixProgress,
     onFullMatrixComplete,
-    onAsphaltRoadsUpdate,
-    onAsphaltProgress,
   });
   callbacksRef.current = {
     onMatrixMetrics,
@@ -144,8 +146,6 @@ function GoogleRoutesController({
     onFullMatrixLoading,
     onFullMatrixProgress,
     onFullMatrixComplete,
-    onAsphaltRoadsUpdate,
-    onAsphaltProgress,
   };
 
   const originLandmark = useMemo(
@@ -167,60 +167,6 @@ function GoogleRoutesController({
     () => landmarks.map((l) => `${l.label}@${landmarkCoordsKey(l.lat, l.lon)}`).join('|'),
     [landmarks]
   );
-
-  const originKeyRef = useRef(originKey);
-  originKeyRef.current = originKey;
-  const travelModeRef = useRef(travelMode);
-  travelModeRef.current = travelMode;
-
-  // Build connected Minimum Spanning Tree of Google Maps DRIVING routes across all 34 landmarks
-  useEffect(() => {
-    const allLandmarks = landmarksRef.current;
-    const mstEdges = computeLandmarkSpanningEdges(allLandmarks);
-    callbacksRef.current.onAsphaltRoadsUpdate(buildGoogleNetworkRoadFeatures(allLandmarks, mstEdges));
-
-    if (!routesLib || !coreLib || mstEdges.length === 0) {
-      callbacksRef.current.onAsphaltProgress(null);
-      return;
-    }
-
-    const ac = new AbortController();
-
-    fetchGoogleLandmarkAsphaltNetwork(routesLib, allLandmarks, coreLib.UnitSystem.METRIC, {
-      signal: ac.signal,
-      onProgress: (done, total, roads) => {
-        if (ac.signal.aborted) return;
-        callbacksRef.current.onAsphaltRoadsUpdate(roads);
-        callbacksRef.current.onAsphaltProgress(done < total ? { done, total } : null);
-        const orig =
-          allLandmarks.find(
-            (l) => `${l.label}@${landmarkCoordsKey(l.lat, l.lon)}` === originKeyRef.current
-          ) ?? null;
-        if (orig) {
-          callbacksRef.current.onMatrixMetrics(
-            getCachedMetricsForOrigin(orig, allLandmarks, travelModeRef.current)
-          );
-        }
-        callbacksRef.current.onFullMatrixComplete();
-      },
-    })
-      .then((roads) => {
-        if (ac.signal.aborted) return;
-        callbacksRef.current.onAsphaltRoadsUpdate(roads);
-        callbacksRef.current.onAsphaltProgress(null);
-      })
-      .catch((err) => {
-        if (ac.signal.aborted) return;
-        callbacksRef.current.onAsphaltProgress(null);
-        callbacksRef.current.onMatrixError(
-          err instanceof Error ? err.message : 'Gagal membangun jalan aspal dari rute Google Maps.'
-        );
-      });
-
-    return () => {
-      ac.abort();
-    };
-  }, [routesLib, coreLib, landmarksSignature, retryNonce]);
 
   // Sync cached matrix row + fetch uncached pairs for the active origin landmark
   useEffect(() => {
@@ -423,14 +369,35 @@ export default function App() {
   const [basemapId, setBasemapId] = useState<LeafletBasemapId>('osm');
   const [dockCollapsed, setDockCollapsed] = useState(false);
 
+  // Scene routing & Clash of Clans cloud transition state for warehouse landmarks
+  const [activeScene, setActiveScene] = useState<'map' | 'warehouse-terrain'>('map');
+  const [activeWarehouseLandmark, setActiveWarehouseLandmark] =
+    useState<KonaweBuildingLandmark | null>(null);
+  const [cloudTransitionActive, setCloudTransitionActive] = useState(false);
+  const [cloudTransitionKey, setCloudTransitionKey] = useState(0);
+  const pendingSceneTargetRef = useRef<{
+    scene: 'map' | 'warehouse-terrain';
+    warehouse: KonaweBuildingLandmark | null;
+  } | null>(null);
+  const pendingZoomWarehouseRef = useRef<{
+    flyId: number;
+    warehouse: KonaweBuildingLandmark;
+  } | null>(null);
+  const postZoomTimerRef = useRef<number | null>(null);
+
   const [layers, setLayers] = useState<LayerVisibility>({
     pois: true,
     landmarks: true,
     labels: true,
   });
 
-  // Draggable landmark positions (persisted locally)
+  // Draggable & individually lockable landmark positions (persisted locally + server default)
   const [landmarkPositions, setLandmarkPositions] = useState<LandmarkPositionMap>(loadSavedLandmarkPositions);
+  const [lockedLandmarkLabels, setLockedLandmarkLabels] = useState<string[]>(loadSavedLockedLabels);
+  const [showLockPanel, setShowLockPanel] = useState(false);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [saveStatusMessage, setSaveStatusMessage] = useState<string | null>(null);
+  const saveStatusTimerRef = useRef<number | null>(null);
 
   const landmarks = useMemo(
     () =>
@@ -441,21 +408,16 @@ export default function App() {
     [landmarkPositions]
   );
 
-  // Connected Google Maps asphalt roads across all landmarks (seeded from 29-day cache if present)
-  const [googleNetworkRoads, setGoogleNetworkRoads] = useState<RoadFeature[]>(() =>
-    buildGoogleNetworkRoadFeatures(landmarks, computeLandmarkSpanningEdges(landmarks))
-  );
-  const [asphaltProgress, setAsphaltProgress] = useState<{ done: number; total: number } | null>(null);
   const [showAsphaltRoads, setShowAsphaltRoads] = useState(true);
 
   const roadTrafficSummary = useMemo(() => {
-    const compiled = compileCartoonRoads(googleNetworkRoads);
+    const compiled = compileCartoonRoads(KONAWE_CARTOON_ROADS);
     const fleet = buildCartoonCarFleet(compiled);
     return {
       roadCount: compiled.length,
       carCount: fleet.length,
     };
-  }, [googleNetworkRoads]);
+  }, []);
 
   // Shared camera state persisted seamlessly across 3D <-> 2D mode switches
   const sharedViewRef = useRef<SharedCameraView>({
@@ -487,9 +449,7 @@ export default function App() {
   // Google Maps real landmark-to-landmark distance & travel time state
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [showDistancePanel, setShowDistancePanel] = useState(false);
-  const [googleOriginLabel, setGoogleOriginLabel] = useState<string | null>(
-    KONAWE_LANDMARKS[0]?.label ?? null
-  );
+  const [googleOriginLabel, setGoogleOriginLabel] = useState<string | null>(null);
   const [googleDestinationLabel, setGoogleDestinationLabel] = useState<string | null>(null);
   const [googleTravelMode, setGoogleTravelMode] = useState<GoogleTravelMode>('DRIVING');
   const [googleMetricsFromOrigin, setGoogleMetricsFromOrigin] = useState<Record<string, LandmarkPairMetric>>({});
@@ -514,19 +474,51 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
   }, []);
 
-  // Keep extra user-inspected DRIVING routes included in the asphalt network
-  useEffect(() => {
-    const mstEdges = computeLandmarkSpanningEdges(landmarks);
-    setGoogleNetworkRoads(buildGoogleNetworkRoadFeatures(landmarks, mstEdges));
-  }, [landmarks, activeGoogleRoutePath, fullMatrixVersion]);
+  const showTemporaryStatus = useCallback((msg: string) => {
+    setSaveStatusMessage(msg);
+    if (saveStatusTimerRef.current !== null) {
+      window.clearTimeout(saveStatusTimerRef.current);
+    }
+    saveStatusTimerRef.current = window.setTimeout(() => {
+      setSaveStatusMessage(null);
+      saveStatusTimerRef.current = null;
+    }, 3800);
+  }, []);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(LANDMARK_POSITIONS_KEY, JSON.stringify(landmarkPositions));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [landmarkPositions]);
+    return () => {
+      if (saveStatusTimerRef.current !== null) {
+        window.clearTimeout(saveStatusTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetchServerLandmarksDefault().then((serverSnap) => {
+      if (!active || !serverSnap) return;
+      const hasLocalOverrides =
+        localStorage.getItem(LANDMARK_POSITIONS_KEY) !== null ||
+        localStorage.getItem(LANDMARK_LOCKED_KEY) !== null;
+      const localUpdatedAt = getLocalSnapshotUpdatedAt();
+      if (!hasLocalOverrides || serverSnap.updatedAt > localUpdatedAt) {
+        const nextPos: LandmarkPositionMap = {};
+        for (const lm of serverSnap.landmarks) {
+          nextPos[lm.label] = { lat: lm.lat, lon: lm.lon };
+        }
+        setLandmarkPositions(nextPos);
+        setLockedLandmarkLabels(serverSnap.lockedLabels);
+        persistLiveLandmarkState(nextPos, serverSnap.lockedLabels);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    persistLiveLandmarkState(landmarkPositions, lockedLandmarkLabels);
+  }, [landmarkPositions, lockedLandmarkLabels]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -549,22 +541,97 @@ export default function App() {
     setLayers((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  const handleFlyTo = useCallback((req: Omit<CameraFlyRequest, 'id'>) => {
+  useEffect(() => {
+    return () => {
+      if (postZoomTimerRef.current !== null) {
+        window.clearTimeout(postZoomTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleFlyTo = useCallback((req: Omit<CameraFlyRequest, 'id'>): number => {
+    const id = Date.now() + Math.random();
     sharedViewRef.current = { ...req };
-    setFlyRequest({ ...req, id: Date.now() + Math.random() });
+    setFlyRequest({ ...req, id });
+    return id;
   }, []);
 
   const handleAddMeasurePoint = useCallback((pt: Omit<MeasurePoint, 'id'>) => {
     setMeasurePoints((prev) => [...prev, { ...pt, id: `${Date.now()}-${prev.length}` }]);
   }, []);
 
-  const handleSelectPoi = useCallback((poi: GeoPoi | null) => {
-    setSelectedPoi(poi);
-    if (poi && poi.kind.startsWith('building-')) {
-      setGoogleOriginLabel(poi.label);
-      setGoogleDestinationLabel((prev) => (prev === poi.label ? null : prev));
-    }
+  const triggerCloudSceneSwitch = useCallback(
+    (scene: 'map' | 'warehouse-terrain', warehouse: KonaweBuildingLandmark | null) => {
+      if (cloudTransitionActive) return;
+      pendingSceneTargetRef.current = { scene, warehouse };
+      setCloudTransitionKey((k) => k + 1);
+      setCloudTransitionActive(true);
+    },
+    [cloudTransitionActive]
+  );
+
+  const handleCloudFullyCovered = useCallback(() => {
+    const target = pendingSceneTargetRef.current;
+    if (!target) return;
+    setActiveScene(target.scene);
+    setActiveWarehouseLandmark(target.warehouse);
   }, []);
+
+  const handleCloudComplete = useCallback(() => {
+    setCloudTransitionActive(false);
+    pendingSceneTargetRef.current = null;
+  }, []);
+
+  const handleFlyComplete = useCallback(
+    (flyId: number) => {
+      const pending = pendingZoomWarehouseRef.current;
+      if (!pending || pending.flyId !== flyId) return;
+      pendingZoomWarehouseRef.current = null;
+      if (postZoomTimerRef.current !== null) {
+        window.clearTimeout(postZoomTimerRef.current);
+      }
+      postZoomTimerRef.current = window.setTimeout(() => {
+        postZoomTimerRef.current = null;
+        triggerCloudSceneSwitch('warehouse-terrain', pending.warehouse);
+      }, 220);
+    },
+    [triggerCloudSceneSwitch]
+  );
+
+  const handleSelectPoi = useCallback(
+    (poi: GeoPoi | null) => {
+      if (cloudTransitionActive) return;
+      if (postZoomTimerRef.current !== null) {
+        window.clearTimeout(postZoomTimerRef.current);
+        postZoomTimerRef.current = null;
+      }
+      pendingZoomWarehouseRef.current = null;
+      setSelectedPoi(poi);
+
+      if (poi && poi.kind.startsWith('building-')) {
+        const isWarehouse =
+          poi.kind === 'building-warehouse' ||
+          poi.kind === 'building-bulog' ||
+          WAREHOUSE_TRANSITION_LABELS.has(poi.label);
+        const flyId = handleFlyTo({
+          lat: poi.lat,
+          lon: poi.lon,
+          distanceKm: isWarehouse ? 0.09 : 0.12,
+          headingDeg: sharedViewRef.current.headingDeg,
+          pitchDeg: Math.max(28, Math.min(48, sharedViewRef.current.pitchDeg)),
+          fovDeg: sharedViewRef.current.fovDeg,
+        });
+
+        if (isWarehouse) {
+          const matchedLm = landmarks.find((l) => l.label === poi.label) ?? null;
+          if (matchedLm) {
+            pendingZoomWarehouseRef.current = { flyId, warehouse: matchedLm };
+          }
+        }
+      }
+    },
+    [cloudTransitionActive, handleFlyTo, landmarks]
+  );
 
   const handleChangeGoogleOrigin = useCallback((label: string) => {
     setGoogleOriginLabel(label);
@@ -610,26 +677,141 @@ export default function App() {
     setShowDistancePanel((prev) => {
       const next = !prev;
       if (next) {
-        setGoogleOriginLabel((curr) => {
-          if (curr) return curr;
-          if (selectedPoi?.kind.startsWith('building-')) return selectedPoi.label;
-          return landmarks[0]?.label ?? null;
-        });
+        setShowLockPanel(false);
+        setGoogleOriginLabel((curr) => curr ?? landmarks[0]?.label ?? null);
       }
       return next;
     });
-  }, [selectedPoi, landmarks]);
+  }, [landmarks]);
 
-  const handleMoveLandmark = useCallback((label: string, lat: number, lon: number) => {
-    setLandmarkPositions((prev) => ({
-      ...prev,
-      [label]: { lat, lon },
-    }));
-    const base = KONAWE_LANDMARKS.find((l) => l.label === label);
-    if (base) {
-      setSelectedPoi(landmarkToGeoPoi({ ...base, lat, lon }));
-    }
+  const handleToggleLockPanel = useCallback(() => {
+    setShowLockPanel((prev) => {
+      const next = !prev;
+      if (next) {
+        setShowDistancePanel(false);
+      }
+      return next;
+    });
   }, []);
+
+  const handleSaveLandmarksDefault = useCallback(
+    async (
+      nextLandmarks: KonaweBuildingLandmark[] = landmarks,
+      nextLockedLabels: string[] = lockedLandmarkLabels,
+      customMessage?: string
+    ) => {
+      setSavingDefault(true);
+      const res = await saveLandmarksAsDefault(nextLandmarks, nextLockedLabels);
+      setSavingDefault(false);
+      if (res.ok) {
+        showTemporaryStatus(
+          customMessage ??
+            (res.savedToServer
+              ? 'Posisi & kunci landmark tersimpan sebagai default permanen (JSON/TXT).'
+              : 'Posisi & kunci landmark tersimpan sebagai default di browser.')
+        );
+      }
+    },
+    [landmarks, lockedLandmarkLabels, showTemporaryStatus]
+  );
+
+  const handleMoveLandmark = useCallback(
+    (label: string, lat: number, lon: number) => {
+      if (lockedLandmarkLabels.includes(label)) return;
+      setLandmarkPositions((prev) => ({
+        ...prev,
+        [label]: { lat, lon },
+      }));
+      const base = KONAWE_LANDMARKS.find((l) => l.label === label);
+      if (base) {
+        setSelectedPoi(landmarkToGeoPoi({ ...base, lat, lon }));
+      }
+    },
+    [lockedLandmarkLabels]
+  );
+
+  const handleToggleLockLandmark = useCallback(
+    (label: string) => {
+      const currentlyLocked = lockedLandmarkLabels.includes(label);
+      const nextLocked = currentlyLocked
+        ? lockedLandmarkLabels.filter((l) => l !== label)
+        : [...lockedLandmarkLabels, label];
+      setLockedLandmarkLabels(nextLocked);
+      if (!currentlyLocked) {
+        void handleSaveLandmarksDefault(
+          landmarks,
+          nextLocked,
+          `Titik "${label}" dikunci & disimpan sebagai posisi default.`
+        );
+      } else {
+        showTemporaryStatus(`Kunci titik "${label}" dibuka — titik kini bisa digeser.`);
+      }
+    },
+    [lockedLandmarkLabels, landmarks, handleSaveLandmarksDefault, showTemporaryStatus]
+  );
+
+  const handleLockAllLandmarks = useCallback(() => {
+    const allLabels = landmarks.map((l) => l.label);
+    setLockedLandmarkLabels(allLabels);
+    void handleSaveLandmarksDefault(
+      landmarks,
+      allLabels,
+      `Semua ${allLabels.length} landmark dikunci & disimpan sebagai default.`
+    );
+  }, [landmarks, handleSaveLandmarksDefault]);
+
+  const handleUnlockAllLandmarks = useCallback(() => {
+    setLockedLandmarkLabels([]);
+    showTemporaryStatus('Semua kunci landmark dibuka.');
+  }, [showTemporaryStatus]);
+
+  const handleDownloadJson = useCallback(() => {
+    downloadLandmarksJson(landmarks, lockedLandmarkLabels);
+    showTemporaryStatus('File JSON posisi landmark berhasil diunduh.');
+  }, [landmarks, lockedLandmarkLabels, showTemporaryStatus]);
+
+  const handleDownloadTxt = useCallback(() => {
+    downloadLandmarksTxt(landmarks, lockedLandmarkLabels);
+    showTemporaryStatus('File TXT posisi landmark berhasil diunduh.');
+  }, [landmarks, lockedLandmarkLabels, showTemporaryStatus]);
+
+  const handleImportLandmarksFile = useCallback(
+    (content: string) => {
+      try {
+        const parsed = parseLandmarksFileText(content, KONAWE_LANDMARKS);
+        const nextPositions = { ...landmarkPositions, ...parsed.positions };
+        const nextLandmarks = KONAWE_LANDMARKS.map((lm) => {
+          const override = nextPositions[lm.label];
+          return override ? { ...lm, lat: override.lat, lon: override.lon } : lm;
+        });
+        setLandmarkPositions(nextPositions);
+        setLockedLandmarkLabels(parsed.lockedLabels);
+        void handleSaveLandmarksDefault(
+          nextLandmarks,
+          parsed.lockedLabels,
+          `${parsed.matchedCount} posisi landmark dimuat dari file & dijadikan default.`
+        );
+      } catch (err) {
+        showTemporaryStatus(err instanceof Error ? err.message : 'Gagal membaca file posisi landmark.');
+      }
+    },
+    [landmarkPositions, handleSaveLandmarksDefault, showTemporaryStatus]
+  );
+
+  const handleFocusLandmarkFromPanel = useCallback(
+    (lm: KonaweBuildingLandmark) => {
+      setSelectedPoi(landmarkToGeoPoi(lm));
+      handleFlyTo({
+        lat: lm.lat,
+        lon: lm.lon,
+        distanceKm: 0.12,
+        headingDeg: sharedViewRef.current.headingDeg,
+        pitchDeg: Math.max(28, Math.min(48, sharedViewRef.current.pitchDeg)),
+        fovDeg: sharedViewRef.current.fovDeg,
+      });
+    },
+    [handleFlyTo]
+  );
 
   const handleCameraUpdate = useCallback((telemetry: CameraTelemetry) => {
     setCameraHud(telemetry);
@@ -652,9 +834,12 @@ export default function App() {
 
   const activeBoundaryVertexCount = KONAWE_BOUNDARY_POLYGONS.reduce((acc, r) => acc + r.length, 0);
 
-  const shouldFetchMatrix = Boolean(
-    showDistancePanel || (selectedPoi && selectedPoi.kind.startsWith('building-'))
+  const selectedBuildingLandmark = useMemo(
+    () => (selectedPoi ? landmarks.find((l) => l.label === selectedPoi.label) ?? null : null),
+    [landmarks, selectedPoi]
   );
+
+  const shouldFetchMatrix = showDistancePanel;
 
   const mapContent = (
     <main className="relative h-screen w-screen overflow-hidden bg-[#cbeafe]">
@@ -695,8 +880,6 @@ export default function App() {
           onFullMatrixLoading={setFullMatrixLoading}
           onFullMatrixProgress={setFullMatrixProgress}
           onFullMatrixComplete={() => setFullMatrixVersion((v) => v + 1)}
-          onAsphaltRoadsUpdate={setGoogleNetworkRoads}
-          onAsphaltProgress={setAsphaltProgress}
         />
       )}
 
@@ -711,10 +894,10 @@ export default function App() {
           measureMode={measureMode}
           measurePoints={measurePoints}
           landmarks={landmarks}
-          googleNetworkRoads={googleNetworkRoads}
+          googleNetworkRoads={KONAWE_CARTOON_ROADS}
           showAsphaltRoads={showAsphaltRoads}
           landmarksLocked={false}
-          lockedLandmarkLabels={EMPTY_LOCKED_LABELS}
+          lockedLandmarkLabels={lockedLandmarkLabels}
           customPolygons={[]}
           selectedPoi={selectedPoi}
           googleOriginLabel={googleOriginLabel}
@@ -726,6 +909,7 @@ export default function App() {
           onAddMeasurePoint={handleAddMeasurePoint}
           onMoveLandmark={handleMoveLandmark}
           onCameraUpdate={handleCameraUpdate}
+          onFlyComplete={handleFlyComplete}
         />
       ) : (
         <LeafletMapView
@@ -737,10 +921,10 @@ export default function App() {
           measureMode={measureMode}
           measurePoints={measurePoints}
           landmarks={landmarks}
-          googleNetworkRoads={googleNetworkRoads}
+          googleNetworkRoads={KONAWE_CARTOON_ROADS}
           showAsphaltRoads={showAsphaltRoads}
           landmarksLocked={false}
-          lockedLandmarkLabels={EMPTY_LOCKED_LABELS}
+          lockedLandmarkLabels={lockedLandmarkLabels}
           customPolygons={[]}
           selectedPoi={selectedPoi}
           googleOriginLabel={googleOriginLabel}
@@ -752,6 +936,7 @@ export default function App() {
           onAddMeasurePoint={handleAddMeasurePoint}
           onMoveLandmark={handleMoveLandmark}
           onCameraUpdate={handleCameraUpdate}
+          onFlyComplete={handleFlyComplete}
         />
       )}
 
@@ -951,6 +1136,32 @@ export default function App() {
         onFocusPairOnMap={handleFocusPairOnMap}
       />
 
+      {/* Brief confirmation toast when saving/locking from quick bar while drawer is closed */}
+      {saveStatusMessage && !showLockPanel && (
+        <div className="pointer-events-none fixed top-4 right-4 z-[540] max-w-sm rounded-xl border-2 border-slate-900 bg-emerald-200 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow-[3px_3px_0_#0f172a]">
+          {saveStatusMessage}
+        </div>
+      )}
+
+      {/* Landmark Per-Point Lock & JSON/TXT Default Position Drawer */}
+      <LandmarkLockPanel
+        open={showLockPanel}
+        onClose={() => setShowLockPanel(false)}
+        landmarks={landmarks}
+        lockedLabels={lockedLandmarkLabels}
+        selectedLandmarkLabel={selectedBuildingLandmark?.label ?? null}
+        savingDefault={savingDefault}
+        saveStatusMessage={saveStatusMessage}
+        onToggleLockLandmark={handleToggleLockLandmark}
+        onLockAll={handleLockAllLandmarks}
+        onUnlockAll={handleUnlockAllLandmarks}
+        onSaveDefault={() => void handleSaveLandmarksDefault()}
+        onDownloadJson={handleDownloadJson}
+        onDownloadTxt={handleDownloadTxt}
+        onImportFile={handleImportLandmarksFile}
+        onFocusLandmark={handleFocusLandmarkFromPanel}
+      />
+
       {/* Unified Collapsible Bottom Control Dock */}
       <ControlDock
         collapsed={dockCollapsed}
@@ -967,9 +1178,12 @@ export default function App() {
         onToggleLayer={handleToggleLayer}
         showAsphaltRoads={showAsphaltRoads}
         onToggleShowAsphaltRoads={() => setShowAsphaltRoads((prev) => !prev)}
-        asphaltProgress={asphaltProgress}
         showDistancePanel={showDistancePanel}
         onToggleDistancePanel={handleToggleDistancePanel}
+        showLockPanel={showLockPanel}
+        onToggleLockPanel={handleToggleLockPanel}
+        lockedLandmarkCount={lockedLandmarkLabels.length}
+        totalLandmarkCount={landmarks.length}
         measureMode={measureMode}
         onToggleMeasureMode={() => setMeasureMode((prev) => !prev)}
         measurePoints={measurePoints}
@@ -978,13 +1192,33 @@ export default function App() {
     </main>
   );
 
+  const rootContent = (
+    <>
+      {activeScene === 'map' ? (
+        mapContent
+      ) : (
+        <EmptyLandscapeScene
+          warehouseLandmark={activeWarehouseLandmark}
+          onBackToMap={() => triggerCloudSceneSwitch('map', null)}
+        />
+      )}
+
+      <CloudTransitionOverlay
+        active={cloudTransitionActive}
+        transitionKey={cloudTransitionKey}
+        onFullyCovered={handleCloudFullyCovered}
+        onComplete={handleCloudComplete}
+      />
+    </>
+  );
+
   if (!MAPS_API_KEY) {
-    return mapContent;
+    return rootContent;
   }
 
   return (
     <APIProvider apiKey={MAPS_API_KEY} libraries={['routes', 'core']} language="id" region="ID">
-      {mapContent}
+      {rootContent}
     </APIProvider>
   );
 }

@@ -126,10 +126,10 @@ export function computePolygonsBbox(polygons: [number, number][][]): {
  * Computes equivalent Leaflet zoom level from ground km/pixel at a given latitude.
  */
 export function kmPerPxToLeafletZoom(kmPerPx: number, lat: number): number {
-  const metersPerPx = Math.max(0.15, kmPerPx * 1000);
+  const metersPerPx = Math.max(0.08, kmPerPx * 1000);
   const cosLat = Math.cos((lat * Math.PI) / 180);
   const z = Math.log2((40075016.686 * cosLat) / (256 * metersPerPx));
-  return Math.max(9, Math.min(17, Math.round(z)));
+  return Math.max(9, Math.min(20, Math.round(z)));
 }
 
 /**
